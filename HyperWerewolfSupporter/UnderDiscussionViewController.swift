@@ -944,19 +944,21 @@ class UnderDiscussionViewController: UIViewController, AlertPickerViewDelegate, 
 
         guard
             let tableV = sender.view,
-            let player = getPlayerInfo(from: tableV)
+            let playerInfo = getPlayerInfo2(from: tableV)
         else {
             return
         }
         
         // COの場合はCOに移行
-        if currentAction == .co { applyCO(to: player) }
+//        if currentAction == .co { applyCO(to: player) }
+//        func applyCO(to player: Player, role: Role) {
+        if currentAction == .co { applyCO(to: playerInfo.player, role: currentRole) }
         
         // 霊能の場合は霊能処理に移行
         if currentRole == .spirit {
             applySpiritResult(
                 row: spiritPersonArray.count + spiritRow,
-                name: player.name
+                name: playerInfo.player.name
             )
         }
     }
@@ -1083,6 +1085,18 @@ class UnderDiscussionViewController: UIViewController, AlertPickerViewDelegate, 
     }
     
     func refreshStatusView(for playerId: UUID) {
+        for co in gameState.roleCOs {
+            let name = gameState.players.first {
+                $0.id == co.playerId
+            }?.name ?? "unknown"
+
+            NSLog(
+                "CO: %@ / %@",
+                name,
+                String(describing: co.role)
+            )
+        }
+        
 //        今の UnderDiscussionViewController では、CO時の表示更新を tableTapped の中で直接やっています。
 //        具体的にはこの流れです。
 //
@@ -1325,6 +1339,27 @@ class UnderDiscussionViewController: UIViewController, AlertPickerViewDelegate, 
 
         return (
             name: name,
+            statusView: memberStatesViewList[idx]
+        )
+    }
+    
+    func getPlayerInfo2(
+        from tableView: UIView
+    ) -> (player: Player, statusView: UIView)? {
+
+        guard let idx = innerTableList.firstIndex(where: {
+            $0 === tableView
+        }) else {
+            return nil
+        }
+
+        guard seatPlayers.indices.contains(idx),
+              memberStatesViewList.indices.contains(idx) else {
+            return nil
+        }
+
+        return (
+            player: seatPlayers[idx],
             statusView: memberStatesViewList[idx]
         )
     }

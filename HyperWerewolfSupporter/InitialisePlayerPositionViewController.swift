@@ -38,6 +38,9 @@ class InitialisePlayerPositionViewController: UIViewController, UITableViewDeleg
         // ユーザ情報を取得
         gameState = self.loadGameState() ?? GameState()
         
+        checkMarks = [Bool](repeating: false, count: gameState.players.count)
+        checkTrueList = []
+        
         // ユーザがいなければ、トップ画面に戻す
         if (gameState.players.count == 0) {
             // 注意文言アラート
@@ -66,9 +69,6 @@ class InitialisePlayerPositionViewController: UIViewController, UITableViewDeleg
                 self.present(warningAlert, animated: true, completion: nil)
                 
             } else {
-                checkMarks = [Bool](repeating: false, count: gameState.players.count)
-                checkTrueList = []
-
                 if let youPlayerId = gameState.youPlayerId,
                    let index = gameState.players.firstIndex(where: {
                        $0.id == youPlayerId
@@ -708,6 +708,7 @@ class InitialisePlayerPositionViewController: UIViewController, UITableViewDeleg
             }
             
             under.seatPlayers = self.seatPlayers
+            under.gameState = self.gameState
             
             under.outerTable = self.outerTable
             under.memberLabelList = self.memberLabelList
