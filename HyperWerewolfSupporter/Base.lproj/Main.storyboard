@@ -161,7 +161,6 @@
                         <barButtonItem key="rightBarButtonItem" enabled="NO" title="次へ" id="XbS-R5-ZEy">
                             <connections>
                                 <action selector="onClickNextButton:" destination="fpf-3p-R7f" id="A1m-bG-eC2"/>
-                                <segue destination="g9q-gb-fy8" kind="show" identifier="underDiscussion" animates="NO" id="g3G-rd-OYs"/>
                             </connections>
                         </barButtonItem>
                     </navigationItem>
@@ -169,6 +168,7 @@
                         <outlet property="memberList" destination="Gjb-nF-HyS" id="jm9-lx-8nY"/>
                         <outlet property="nextButton" destination="XbS-R5-ZEy" id="S2E-pb-DWT"/>
                         <outlet property="outerTable" destination="vGZ-As-DLm" id="IOW-Rm-AWm"/>
+                        <segue destination="g9q-gb-fy8" kind="show" identifier="underDiscussion" animates="NO" id="g3G-rd-OYs"/>
                     </connections>
                 </viewController>
                 <placeholder placeholderIdentifier="IBFirstResponder" id="vC0-wH-KOq" userLabel="First Responder" sceneMemberID="firstResponder"/>

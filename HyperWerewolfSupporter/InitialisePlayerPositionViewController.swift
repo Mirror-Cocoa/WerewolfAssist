@@ -44,8 +44,7 @@ class InitialisePlayerPositionViewController: UIViewController, UITableViewDeleg
                 label.text = selectedPlayerIDs.indices.contains(index)
                     ? registry.player(id: selectedPlayerIDs[index])?.name : ""
             }
-            nextButton.isEnabled = selectedPlayerIDs.count == personNum
-                && innerTableRectList.count == personNum
+            nextButton.isEnabled = session == nil && selectedPlayerIDs.count == personNum
         }
     }
 
@@ -100,8 +99,7 @@ class InitialisePlayerPositionViewController: UIViewController, UITableViewDeleg
             label.text = selectedPlayerIDs.indices.contains(index)
                 ? registry.player(id: selectedPlayerIDs[index])?.name : ""
         }
-        nextButton.isEnabled = didChooseCount && selectedPlayerIDs.count == personNum
-            && innerTableRectList.count == personNum
+        nextButton.isEnabled = session == nil && didChooseCount && selectedPlayerIDs.count == personNum
         memberList.reloadData()
     }
 
@@ -213,15 +211,20 @@ class InitialisePlayerPositionViewController: UIViewController, UITableViewDeleg
 
     // MARK: - 対戦開始
     @IBAction func onClickNextButton(_ sender: Any) {
-        guard innerTableRectList.count == personNum,
-              let newSession = GameSession(registry: registry, seatIDs: selectedPlayerIDs, seatCount: personNum) else { return }
+        // Storyboard ではボタンに Action のみを接続し、Segue はこの処理から1回だけ実行する。
+        guard session == nil else { return }
+        guard didChooseCount,
+              let newSession = GameSession(registry: registry, seatIDs: selectedPlayerIDs, seatCount: personNum) else {
+            let alert = UIAlertController(title: "参加者を確認してください",
+                                          message: "本人を含めて指定した人数を選択してください。",
+                                          preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            present(alert, animated: true)
+            return
+        }
         session = newSession
+        nextButton.isEnabled = false
         performSegue(withIdentifier: "underDiscussion", sender: nil)
-    }
-
-    override func shouldPerformSegue(withIdentifier identifier: String, sender: Any?) -> Bool {
-        if identifier == "underDiscussion" { return session != nil }
-        return super.shouldPerformSegue(withIdentifier: identifier, sender: sender)
     }
 
     override func prepare(for segue: UIStoryboardSegue, sender: Any?) {
