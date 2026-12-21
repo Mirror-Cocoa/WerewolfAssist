@@ -10,224 +10,111 @@ import UIKit
 
 class InitialisePlayerPositionViewController: UIViewController, UITableViewDelegate, UITableViewDataSource {
     
-    var personNum = 10
-    let userDefaults = UserDefaults.standard
-    var personList: Array<[String:String]> = []
+    private var personNum = 10
     @IBOutlet weak var outerTable: UIView!
     @IBOutlet weak var memberList: UITableView!
     @IBOutlet weak var nextButton: UIBarButtonItem!
-    
-    var memberLabelList: [UILabel] = []
-    var checkMarks: [Bool] = []
-    var checkTrueList: [Int] = []
-    
-    var innerTableList: [UIView] = []
-    var innerTableRectList: [CGRect] = []
-    
-    var dragIdx = 0
-    var dropIdx = 0
-    
-    var hasYourSelf = false
-    
-    var gameState = GameState()
-    var seatPlayers: [Player] = []
-    
+
+    private var memberLabelList: [UILabel] = []
+    private var innerTableList: [UIView] = []
+    private var innerTableRectList: [CGRect] = []
+
+    private var registry = PlayerRegistry()
+    // 選択順がそのまま座席順。0番目は常に「あなた」。
+    private var selectedPlayerIDs: [UUID] = []
+    private var session: GameSession?
+    private var didShowSetup = false
+    private var didChooseCount = false
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        
-        // ユーザ情報を取得
-        gameState = self.loadGameState() ?? GameState()
-        
-        checkMarks = [Bool](repeating: false, count: gameState.players.count)
-        checkTrueList = []
-        
-        // ユーザがいなければ、トップ画面に戻す
-        if (gameState.players.count == 0) {
-            // 注意文言アラート
-            let warningAlert: UIAlertController = UIAlertController(title: "参加者が未登録です", message: "「参加者を管理」から参加者を\n登録してください", preferredStyle:  UIAlertController.Style.alert)
-            
-            // キャンセルボタン
-            let warningCancelAction: UIAlertAction = UIAlertAction(title: "キャンセル", style: UIAlertAction.Style.default, handler:{
-                action in
-                self.navigationController!.popViewController(animated: true)
-                
-            })
-            warningAlert.addAction(warningCancelAction)
-            self.present(warningAlert, animated: true, completion: nil)
+        registry = PlayerRegistry.load()
+        if let you = registry.youPlayerId { selectedPlayerIDs = [you] }
+        memberList.dataSource = self
+        memberList.delegate = self
+        memberList.reloadData()
+        nextButton.isEnabled = false
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if didChooseCount {
+            squareTablePositionSet()
+            for (index, label) in memberLabelList.enumerated() {
+                label.text = selectedPlayerIDs.indices.contains(index)
+                    ? registry.player(id: selectedPlayerIDs[index])?.name : ""
+            }
+            nextButton.isEnabled = selectedPlayerIDs.count == personNum
+                && innerTableRectList.count == personNum
+        }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !didShowSetup else { return }
+        didShowSetup = true
+
+        if registry.players.isEmpty {
+            showSetupWarning(title: "参加者が未登録です", message: "「参加者を管理」から参加者を登録してください")
+        } else if registry.youPlayerId == nil {
+            showSetupWarning(title: "「あなた」が未登録です", message: "自分の名前を長押しし本人登録を行ってください")
         } else {
-            if (gameState.youPlayerId == nil) {
-                // 注意文言アラート
-                let warningAlert: UIAlertController = UIAlertController(title: "「あなた」が未登録です", message: "自分の名前を長押しし\n本人登録を行ってください", preferredStyle:  UIAlertController.Style.alert)
-                
-                // キャンセルボタン
-                let warningCancelAction: UIAlertAction = UIAlertAction(title: "確認", style: UIAlertAction.Style.default, handler:{
-                    action in
-                    self.navigationController!.popViewController(animated: true)
-                    
-                })
-                warningAlert.addAction(warningCancelAction)
-                self.present(warningAlert, animated: true, completion: nil)
-                
-            } else {
-                if let youPlayerId = gameState.youPlayerId,
-                   let index = gameState.players.firstIndex(where: {
-                       $0.id == youPlayerId
-                   }) {
-
-                    checkMarks[index] = true
-                    checkTrueList.append(index)
-                }
-                
-                memberList.dataSource = self
-                memberList.delegate = self
-                
-                // アラートをセット
-                initSetAlert()
-            }
+            initSetAlert()
         }
     }
-    
-    
-    
-    /**
-      * アラートの設定
-      */
-    func initSetAlert () {
-        // アラートの初期設定
-        let alert: UIAlertController = UIAlertController(title: "人数を入力してください", message: "4〜16までの数値", preferredStyle:  UIAlertController.Style.alert)
 
-        // キャンセルボタン
-        let cancelAction: UIAlertAction = UIAlertAction(title: "キャンセル", style: UIAlertAction.Style.cancel, handler:{
-            action in
-            self.navigationController!.popViewController(animated: true)
+    private func showSetupWarning(title: String, message: String) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "確認", style: .default) { [weak self] _ in
+            self?.navigationController?.popViewController(animated: true)
         })
-        
-        alert.addAction(cancelAction)
-
-        // OKボタンの処理
-        let defaultAction: UIAlertAction = UIAlertAction(title: "OK", style: UIAlertAction.Style.default, handler:{
-            // ボタンが押された時の処理を書く（クロージャ実装）
-            action in
-            
-            var success = false
-            // 値の受け取り
-            let textFields:Array<UITextField>? = alert.textFields as Array<UITextField>?
-            if (textFields != nil) {
-                for textField:UITextField in textFields! {
-                    if (self.isOnlyNumber(textField.text!)) {
-                        if (4 <= Int(textField.text!)! && Int(textField.text!)! <= 16) {
-                            // 初期人数
-                            self.personNum = Int(textField.text!)!
-                            success = true
-                        } else {
-                            // 注意文言アラート
-                            let warningAlert: UIAlertController = UIAlertController(title: "", message: "人数は4人〜16人の間で入力してください", preferredStyle:  UIAlertController.Style.alert)
-                            // キャンセルボタン
-                            let warningCancelAction: UIAlertAction = UIAlertAction(title: "はい", style: UIAlertAction.Style.default, handler:{
-                                action in
-                                self.navigationController!.popViewController(animated: true)
-                            })
-                            warningAlert.addAction(warningCancelAction)
-                            self.present(warningAlert, animated: true, completion: nil)
-                        }
-                    } else {
-                        // 注意文言アラート
-                        let warningAlert: UIAlertController = UIAlertController(title: "", message: "人数は数値で入力してください", preferredStyle:  UIAlertController.Style.alert)
-                        // キャンセルボタン
-                        let warningCancelAction: UIAlertAction = UIAlertAction(title: "キャンセル", style: UIAlertAction.Style.default, handler:{
-                            action in
-                            self.navigationController!.popViewController(animated: true)
-                        })
-                        
-                        warningAlert.addAction(warningCancelAction)
-                        self.present(warningAlert, animated: true, completion: nil)
-                        
-                    }
-                }
-            }
-            if (success){
-                // 大テーブルをセット
-                self.memberList.reloadData()
-                // 「あなた」を0番めにする
-                self.setupSeatPlayers()
-                self.squareTablePositionSet()
-            }
-        })
-        
-        alert.addAction(defaultAction)
-        
-        // ステッパーの設置は一旦諦めて次に進もう。。
-//        alert.view.addSubview(createStepper())
-        
-        alert.addTextField(configurationHandler: {(text:UITextField!) -> Void in
-//            text.placeholder = "\(self.personNum)"
-            text.keyboardType = UIKeyboardType.numberPad
-
-            let label:UILabel = UILabel(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
-            label.text = "人数"
-            text.leftView = label
-            text.leftViewMode = UITextField.ViewMode.always
-            
-        })
-
-        present(alert, animated: true, completion: nil)
-    }
-    
-    // 数字のみかを調べる。
-    func isOnlyNumber(_ str:String) -> Bool {
-        let predicate = NSPredicate(format: "SELF MATCHES '\\\\d+'")
-        return predicate.evaluate(with: str)
+        present(alert, animated: true)
     }
 
-    /**
-      * ステッパーの設置
-      */
-//    func createStepper() -> UIStepper {
-//        let alertStepper = UIStepper()
-//        alertStepper.wraps = false
-//        alertStepper.maximumValue = 20
-//        alertStepper.minimumValue = 1
-//        alertStepper.value = Double(personNum)
-//
-//        // 値が変わった時の処理を指定
-//        alertStepper.addTarget(self, action: #selector(stepperChanged), for: UIControlEvents.valueChanged)
-//
-//        return alertStepper
-//    }
-//
-//    @objc func stepperChanged(sender: UIStepper) {
-//        personNum = Int(sender.value)
-////        alert.view.addSubview(createStepper())
-////        createStepper().value = Double(personNum)
-//    }
-    
-    /*
-     0番めを「あなた」にする
-     */
-    func setupSeatPlayers() {
-        guard let youPlayerId = gameState.youPlayerId,
-              let youPlayer = gameState.players.first(where: {
-                  $0.id == youPlayerId
-              }) else {
-            seatPlayers = gameState.players
-            return
+    func initSetAlert() {
+        let alert = UIAlertController(title: "人数を入力してください", message: "4〜16までの数値", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel) { [weak self] _ in
+            self?.navigationController?.popViewController(animated: true)
+        })
+        alert.addTextField { text in
+            text.keyboardType = .numberPad
+            text.placeholder = "4〜16"
         }
-
-        seatPlayers = [youPlayer]
-
-        seatPlayers.append(
-            contentsOf: gameState.players.filter {
-                $0.id != youPlayerId
+        alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self, weak alert] _ in
+            guard let self = self else { return }
+            guard let text = alert?.textFields?.first?.text, let count = Int(text),
+                  (4...16).contains(count) else {
+                self.showSetupWarning(title: "人数を確認してください", message: "人数は4人〜16人の間で入力してください")
+                return
             }
-        )
+            self.personNum = count
+            self.didChooseCount = true
+            self.squareTablePositionSet()
+            self.refreshSelection()
+        })
+        present(alert, animated: true)
     }
-    
+
+    private func refreshSelection() {
+        for (index, label) in memberLabelList.enumerated() {
+            label.text = selectedPlayerIDs.indices.contains(index)
+                ? registry.player(id: selectedPlayerIDs[index])?.name : ""
+        }
+        nextButton.isEnabled = didChooseCount && selectedPlayerIDs.count == personNum
+            && innerTableRectList.count == personNum
+        memberList.reloadData()
+    }
+
     /**
      * 机を描画する
      */
     func squareTablePositionSet() {
         
-        self.innerTableRectList = innerTablePisitioning(positionCount: self.personNum, outerRect: outerTable.frame)
+        let frames = TableDrawUtil.seatFrames(positionCount: personNum, outerRect: outerTable.convert(outerTable.bounds, to: view))
+        guard frames.count == personNum, frames != innerTableRectList else { return }
+        innerTableList.forEach { $0.removeFromSuperview() }
+        innerTableList.removeAll()
+        innerTableRectList = frames
         
         var cnt = 0
         
@@ -262,14 +149,14 @@ class InitialisePlayerPositionViewController: UIViewController, UITableViewDeleg
             self.innerTableList.append(innerTable)
             
             if cnt == 0 {
-                memberLabelList[cnt].text = seatPlayers.first?.name ?? ""
+                memberLabelList[cnt].text = selectedPlayerIDs.first.flatMap { registry.player(id: $0)?.name } ?? ""
             } else {
                 memberLabelList[cnt].text = ""
             }
             self.memberLabelList[cnt].textColor = UIColor.black
             self.memberLabelList[cnt].textAlignment = NSTextAlignment.center
             self.memberLabelList[cnt].adjustsFontSizeToFitWidth = true
-            self.memberLabelList[cnt].isUserInteractionEnabled = gameState.youPlayerId != seatPlayers[cnt].id
+            self.memberLabelList[cnt].isUserInteractionEnabled = false
             
             innerTable.addSubview(self.memberLabelList[cnt])
             
@@ -278,464 +165,70 @@ class InitialisePlayerPositionViewController: UIViewController, UITableViewDeleg
         
     }
     
-    /**
-     * 内部テーブルのポジショニング指定
-     */
-    func innerTablePisitioning(positionCount: Int, outerRect: CGRect) -> [CGRect] {
-        let innerTableSize = CGSize(width: outerRect.width / 7, height: outerRect.height / 6)
-        var innerTableList: Array<CGRect> = Array(repeating: CGRect.zero, count: self.personNum)
-
-        // iOS11以降かどうかで分岐する
-        let insets: UIEdgeInsets
-        if #available(iOS 11, *) {
-            insets = view.safeAreaInsets
-        } else {
-            insets = .zero
-        }
-        
-        let leftX = outerRect.minX + insets.left
-        let rightX = outerRect.maxX - innerTableSize.width + insets.left
-        
-        let overY = outerRect.minY + insets.top
-        let underY = outerRect.maxY - innerTableSize.height + insets.top
-        
-
-        
-        let margin3x = outerRect.width / 3
-        let x3_1 = leftX + margin3x - innerTableSize.width / 2
-        let x3_2 = x3_1 + margin3x
-        
-        let margin3y = outerRect.height / 3
-        let y3_1 = underY - margin3y + innerTableSize.height / 2
-        let y3_2 = y3_1 - margin3y
-        
-        let margin5y = innerTableSize.height * 1.25
-        let y5_1 = underY - margin5y
-        let y5_2 = y5_1 - margin5y
-        let y5_3 = y5_2 - margin5y
-        
-        let margin6x = innerTableSize.width * 1.2
-        let x6_1 = outerRect.minX + margin6x + insets.left
-        let x6_2 = x6_1 + margin6x
-        let x6_3 = x6_2 + margin6x
-        let x6_4 = x6_3 + margin6x
-        
-        let centerX = (outerRect.maxX + outerRect.minX - innerTableSize.width) / 2 + insets.left
-        let centerY = (outerRect.height) / 2 - (innerTableSize.height / 2) + overY
-        
-        let initXPosition = outerRect.maxX - ((outerRect.width + innerTableSize.width) / 2) + insets.left
-        let initYPosition = underY
-        
-        var xPosition = initXPosition
-        var yPosition = initYPosition
-        
-        for pos in 0..<positionCount {
-            if (pos == 0) {
-                innerTableList[pos] = CGRect.init(
-                    x: xPosition, y: yPosition, width: innerTableSize.width, height: innerTableSize.height
-                )
-                continue
-            }
-            
-            switch positionCount {
-            case 4:
-                switch pos {
-                case 1: xPosition = leftX;          yPosition = centerY; break
-                case 2: xPosition = centerX;        yPosition = overY; break
-                case 3: xPosition = rightX;         yPosition = centerY; break
-                default:break
-                }
-                break
-                
-            case 5:
-                switch pos {
-                case 1: xPosition = leftX;          yPosition = underY; break
-                case 2: xPosition = leftX;          yPosition = overY; break
-                case 3: xPosition = rightX;         yPosition = overY; break
-                case 4: xPosition = rightX;         yPosition = underY; break
-                default:break
-                }
-                break
-            case 6:
-                switch pos {
-                case 1: xPosition = leftX;          yPosition = underY; break
-                case 2: xPosition = leftX;          yPosition = overY; break
-                case 3: xPosition = centerX;        yPosition = overY; break
-                case 4: xPosition = rightX;         yPosition = overY; break
-                case 5: xPosition = rightX;         yPosition = underY; break
-                default:break
-                }
-                break
-            case 7:
-                switch pos {
-                case 1: xPosition = leftX;          yPosition = y3_1; break
-                case 2: xPosition = leftX;          yPosition = y3_2; break
-                case 3: xPosition = x3_1;           yPosition = overY; break
-                case 4: xPosition = x3_2;           yPosition = overY; break
-                case 5: xPosition = rightX;         yPosition = y3_2; break
-                case 6: xPosition = rightX;         yPosition = y3_1; break
-                default:break
-                }
-                break
-            case 8:
-                switch pos {
-                case 1: xPosition = leftX;          yPosition = underY; break
-                case 2: xPosition = leftX;          yPosition = centerY; break
-                case 3: xPosition = leftX;          yPosition = overY; break
-                case 4: xPosition = centerX;        yPosition = overY; break
-                case 5: xPosition = rightX;         yPosition = overY; break
-                case 6: xPosition = rightX;         yPosition = centerY; break
-                case 7: xPosition = rightX;         yPosition = underY; break
-                default:break
-                }
-                break
-            case 9:
-                switch pos {
-                case 1: xPosition = x3_1;           yPosition = underY; break
-                case 2: xPosition = leftX;          yPosition = y3_1; break
-                case 3: xPosition = leftX;          yPosition = y3_2; break
-                case 4: xPosition = x3_1;           yPosition = overY; break
-                case 5: xPosition = x3_2;           yPosition = overY; break
-                case 6: xPosition = rightX;         yPosition = y3_2; break
-                case 7: xPosition = rightX;         yPosition = y3_1; break
-                case 8: xPosition = x3_2;           yPosition = underY; break
-                default:break
-                }
-                break
-            case 10:
-                switch pos {
-                case 1: xPosition = x3_1;           yPosition = underY; break
-                case 2: xPosition = leftX;          yPosition = y3_1; break
-                case 3: xPosition = leftX;          yPosition = y3_2; break
-                case 4: xPosition = x3_1;           yPosition = overY; break
-                case 5: xPosition = centerX;        yPosition = overY; break
-                case 6: xPosition = x3_2;           yPosition = overY; break
-                case 7: xPosition = rightX;         yPosition = y3_2; break
-                case 8: xPosition = rightX;         yPosition = y3_1; break
-                case 9: xPosition = x3_2;           yPosition = underY; break
-                default:break
-                }
-                break
-            case 11:
-                switch pos {
-                case 1: xPosition = x3_1;           yPosition = underY; break
-                case 2: xPosition = leftX;          yPosition = underY; break
-                case 3: xPosition = leftX;          yPosition = centerY; break
-                case 4: xPosition = leftX;          yPosition = overY; break
-                case 5: xPosition = x3_1;           yPosition = overY; break
-                case 6: xPosition = x3_2;           yPosition = overY; break
-                case 7: xPosition = rightX;         yPosition = overY; break
-                case 8: xPosition = rightX;         yPosition = centerY; break
-                case 9: xPosition = rightX;         yPosition = underY; break
-                case 10: xPosition = x3_2;          yPosition = underY; break
-                default:break
-                }
-                break
-            case 12:
-                switch pos {
-                case 1: xPosition = x3_1;           yPosition = underY; break
-                case 2: xPosition = leftX;          yPosition = underY; break
-                case 3: xPosition = leftX;          yPosition = centerY; break
-                case 4: xPosition = leftX;          yPosition = overY; break
-                case 5: xPosition = x3_1;           yPosition = overY; break
-                case 6: xPosition = centerX;        yPosition = overY; break
-                case 7: xPosition = x3_2;           yPosition = overY; break
-                case 8: xPosition = rightX;         yPosition = overY; break
-                case 9: xPosition = rightX;         yPosition = centerY; break
-                case 10: xPosition = rightX;        yPosition = underY; break
-                case 11: xPosition = x3_2;          yPosition = underY; break
-                default:break
-                }
-                break
-            case 13:
-                switch pos {
-                case 1: xPosition = x3_1;           yPosition = underY; break
-                case 2: xPosition = leftX;          yPosition = underY; break
-                case 3: xPosition = leftX;          yPosition = y3_1; break
-                case 4: xPosition = leftX;          yPosition = y3_2; break
-                case 5: xPosition = leftX;          yPosition = overY; break
-                case 6: xPosition = x3_1;           yPosition = overY; break
-                case 7: xPosition = x3_2;           yPosition = overY; break
-                case 8: xPosition = rightX;         yPosition = overY; break
-                case 9: xPosition = rightX;         yPosition = y3_2; break
-                case 10: xPosition = rightX;        yPosition = y3_1; break
-                case 11: xPosition = rightX;        yPosition = underY; break
-                case 12: xPosition = x3_2;          yPosition = underY; break
-                default:break
-                }
-                break
-            case 14:
-                switch pos {
-                case 1: xPosition = x3_1;           yPosition = underY; break
-                case 2: xPosition = leftX;          yPosition = underY; break
-                case 3: xPosition = leftX;          yPosition = y3_1; break
-                case 4: xPosition = leftX;          yPosition = y3_2; break
-                case 5: xPosition = leftX;          yPosition = overY; break
-                case 6: xPosition = x3_1;           yPosition = overY; break
-                case 7: xPosition = centerX;        yPosition = overY; break
-                case 8: xPosition = x3_2;           yPosition = overY; break
-                case 9: xPosition = rightX;         yPosition = overY; break
-                case 10: xPosition = rightX;        yPosition = y3_2; break
-                case 11: xPosition = rightX;        yPosition = y3_1; break
-                case 12: xPosition = rightX;        yPosition = underY; break
-                case 13: xPosition = x3_2;          yPosition = underY; break
-                default:break
-                }
-                break
-            case 15:
-                switch pos {
-                case 1: xPosition = x3_1;           yPosition = underY; break
-                case 2: xPosition = leftX;          yPosition = underY; break
-                case 3: xPosition = leftX;          yPosition = y3_1; break
-                case 4: xPosition = leftX;          yPosition = y3_2; break
-                case 5: xPosition = leftX;          yPosition = overY; break
-                case 6: xPosition = x6_1;           yPosition = overY; break
-                case 7: xPosition = x6_2;           yPosition = overY; break
-                case 8: xPosition = x6_3;           yPosition = overY; break
-                case 9: xPosition = x6_4;           yPosition = overY; break
-                case 10: xPosition = rightX;        yPosition = overY; break
-                case 11: xPosition = rightX;        yPosition = y3_2; break
-                case 12: xPosition = rightX;        yPosition = y3_1; break
-                case 13: xPosition = rightX;        yPosition = underY; break
-                case 14: xPosition = x3_2;          yPosition = underY; break
-                default:break
-                }
-                break
-            case 16:
-                switch pos {
-                case 1: xPosition = x3_1;           yPosition = underY; break
-                case 2: xPosition = leftX;          yPosition = underY; break
-                case 3: xPosition = leftX;          yPosition = y5_1; break
-                case 4: xPosition = leftX;          yPosition = centerY; break
-                case 5: xPosition = leftX;          yPosition = y5_3; break
-                case 6: xPosition = leftX;          yPosition = overY; break
-                case 7: xPosition = x3_1;           yPosition = overY; break
-                case 8: xPosition = centerX;        yPosition = overY; break
-                case 9: xPosition = x3_2;           yPosition = overY; break
-                case 10: xPosition = rightX;        yPosition = overY; break
-                case 11: xPosition = rightX;        yPosition = y5_3; break
-                case 12: xPosition = rightX;        yPosition = centerY; break
-                case 13: xPosition = rightX;        yPosition = y5_1; break
-                case 14: xPosition = rightX;        yPosition = underY; break
-                case 15: xPosition = x3_2;          yPosition = underY; break
-                default:break
-                }
-                break
-            case 17:
-                break
-            case 18:
-                break
-            case 19:
-                break
-            case 20:
-                break
-                
-                
-            default:break
-                
-                
-            }
-            
-            
-            
-            innerTableList[pos] = CGRect.init(
-                x: xPosition, y: yPosition, width: innerTableSize.width, height: innerTableSize.height
-            )
-        }
-        
-        
-        
-        return innerTableList
-    }
-    
-    
-    
-    
-    //MARK: - TableView Method
-    /*
-     Cellの総数を返す
-     */
+    // MARK: - TableView
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        return gameState.players.count
+        return registry.players.count
     }
-    
-    /*
-     Cellに値を設定する
-     */
-    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        
-        let cell = tableView.dequeueReusableCell(withIdentifier: "memberCell", for: indexPath as IndexPath)
-        // Cellに値を設定.
-        var targetPerson = 0
-        
-        for _ in 0..<gameState.players.count {
-            if (gameState.youPlayerId == gameState.players[targetPerson].id) {
-                break
-            }
-            targetPerson += 1
-        }
 
-        cell.textLabel?.text = gameState.players[indexPath.row].name
-        cell.accessoryType = (self.checkMarks[indexPath.row]) ? .checkmark :.none
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "memberCell", for: indexPath)
+        guard registry.players.indices.contains(indexPath.row) else { return cell }
+        let player = registry.players[indexPath.row]
+        cell.textLabel?.text = player.name
+        cell.accessoryType = selectedPlayerIDs.contains(player.id) ? .checkmark : .none
         return cell
     }
-    
-    /*
-     Cellがタップされた時
-     */
+
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        if let cell = tableView.cellForRow(at: indexPath as IndexPath) {
-            let isAdd = !self.checkMarks[indexPath.row]
-            // チェックをつける際
-            if (gameState.youPlayerId != gameState.players[indexPath.row].id) {
-
-                if (isAdd) {
-                    // 人数オーバーしていたら何もしない
-                    if (self.checkTrueList.count >= personNum) {
-                        tableView.deselectRow(at: indexPath as IndexPath, animated: true)
-                        return
-                    } else {
-                        cell.accessoryType = .checkmark
-                        self.checkTrueList.append(indexPath.row)
-                    }
-                } else {
-                    cell.accessoryType = .none
-                    var findList = 0
-                    for list in 0..<self.checkTrueList.count {
-                        if (self.checkTrueList[list] == indexPath.row) {
-                            findList = list
-                            break
-                        }
-                    }
-                    self.checkTrueList.remove(at: findList)
-                }
-                
-                self.checkMarks[indexPath.row] = !self.checkMarks[indexPath.row]
-                
-                for person in 0..<personNum {
-                    self.memberLabelList[person].text = (person < self.checkTrueList.count) ?  self.gameState.players[self.checkTrueList[person]].name : ""
-                }
-            }
+        defer { tableView.deselectRow(at: indexPath, animated: true) }
+        guard didChooseCount, registry.players.indices.contains(indexPath.row) else { return }
+        let id = registry.players[indexPath.row].id
+        guard id != registry.youPlayerId else { return }
+        if let index = selectedPlayerIDs.firstIndex(of: id) {
+            selectedPlayerIDs.remove(at: index)
+        } else if selectedPlayerIDs.count < personNum {
+            selectedPlayerIDs.append(id)
         }
-        // チェックが揃っていれば次へボタンの有効化
-        self.nextButton.isEnabled = self.checkTrueList.count == self.personNum
-        tableView.deselectRow(at: indexPath as IndexPath, animated: true)
+        refreshSelection()
     }
-    
-    //MARK: - 参加者登録
+
+    // MARK: - 参加者登録
     @IBAction func memberAdd(_ sender: Any) {
-        let alertTitle:String = "参加者の登録を行います。"
-        let alertMsg:String = "登録したい参加者の名前を\n入力してください。"
-        
-        // アラートの初期設定
-        let alert: UIAlertController = UIAlertController(title: alertTitle, message: alertMsg, preferredStyle:  UIAlertController.Style.alert)
-        
-        // OKボタンの処理
-        let defaultAction: UIAlertAction = UIAlertAction(title: "OK", style: UIAlertAction.Style.default, handler:{
-            action in
-            let textFields:Array<UITextField>? = alert.textFields as Array<UITextField>?
-            
-            if (textFields != nil) {
-                for textField:UITextField in textFields! {
-                    // テーブルの追加
-                    self.gameState.players.append(
-                        Player(
-                            id: UUID(),
-                            name: textField.text!,
-                            death: nil
-                        )
-                    )
-                    
-                }
-                
-                // userDefaultsに追加
-                self.saveGameState()
-                self.userDefaults.synchronize()
+        let alert = UIAlertController(title: "参加者の登録を行います。", message: "登録したい参加者の名前を入力してください。", preferredStyle: .alert)
+        alert.addTextField { $0.placeholder = "参加者名" }
+        alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel))
+        alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self, weak alert] _ in
+            guard let self = self, let name = alert?.textFields?.first?.text else { return }
+            guard self.registry.add(name: name) else {
+                let warning = UIAlertController(title: "登録できません", message: "空欄または同じ名前は登録できません。", preferredStyle: .alert)
+                warning.addAction(UIAlertAction(title: "OK", style: .default))
+                self.present(warning, animated: true)
+                return
             }
-            self.checkMarks.append(false)
-            // TableViewを再読み込み
-            self.memberList.reloadData()
+            self.registry.save()
+            self.refreshSelection()
         })
-        alert.addAction(UIAlertAction(title: "キャンセル", style: UIAlertAction.Style.cancel))
-        alert.addAction(defaultAction)
-            
-        // テキストフィールドの設置
-        alert.addTextField(configurationHandler: {(text:UITextField!) -> Void in
-            text.placeholder = "入力してください"
-            let label:UILabel = UILabel(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
-            label.text = "参加者名"
-            text.leftView = label
-            text.leftViewMode = UITextField.ViewMode.always
-        })
-            
-        present(alert, animated: true, completion: nil)
-        
+        present(alert, animated: true)
     }
-    
-    override func didReceiveMemoryWarning() {
-        super.didReceiveMemoryWarning()
-        // Dispose of any resources that can be recreated.
-    }
-    
-    //MARK: - 次へボタン
-    /*
-     次へボタンが押された際に呼び出される(Segueへ)
-     */
+
+    // MARK: - 対戦開始
     @IBAction func onClickNextButton(_ sender: Any) {
-        performSegue(withIdentifier: "underDiscussion",sender: nil)
+        guard innerTableRectList.count == personNum,
+              let newSession = GameSession(registry: registry, seatIDs: selectedPlayerIDs, seatCount: personNum) else { return }
+        session = newSession
+        performSegue(withIdentifier: "underDiscussion", sender: nil)
     }
-    
-    /*
-     segue 準備
-     */
+
+    override func shouldPerformSegue(withIdentifier identifier: String, sender: Any?) -> Bool {
+        if identifier == "underDiscussion" { return session != nil }
+        return super.shouldPerformSegue(withIdentifier: identifier, sender: sender)
+    }
+
     override func prepare(for segue: UIStoryboardSegue, sender: Any?) {
-        if (segue.identifier == "underDiscussion") {
-            let under: UnderDiscussionViewController = (segue.destination as? UnderDiscussionViewController)!
-            // 次のビューに値渡し
-            under.personNum = self.personNum
-            
-            // 一時的に変換
-            under.personList = seatPlayers.map { player in
-                var dict: [String:String] = [
-                    "name": player.name
-                ]
-
-                if player.id == gameState.youPlayerId {
-                    dict["yourself"] = "true"
-                }
-
-                return dict
-            }
-            
-            under.seatPlayers = self.seatPlayers
-            under.gameState = self.gameState
-            
-            under.outerTable = self.outerTable
-            under.memberLabelList = self.memberLabelList
-            under.innerTableRectList =  self.innerTableRectList
-        }
+        guard segue.identifier == "underDiscussion",
+              let under = segue.destination as? UnderDiscussionViewController,
+              let session = session else { return }
+        // データのコピーや UILabel の移動ではなく、対戦セッションの参照のみ渡す。
+        under.session = session
     }
-    
-    //MARK: - UserDefaultの保存 / 読込
-    func saveGameState() {
-        let encoder = JSONEncoder()
-
-        guard let data = try? encoder.encode(gameState) else {
-            return
-        }
-
-        UserDefaults.standard.set(data, forKey: "gameState")
-    }
-
-
-    func loadGameState() -> GameState? {
-        guard let data = UserDefaults.standard.data(forKey: "gameState") else {
-            return nil
-        }
-
-        let decoder = JSONDecoder()
-        return try? decoder.decode(GameState.self, from: data)
-    }
-    
-    
 }

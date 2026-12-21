@@ -20,17 +20,17 @@ class AlertPickerView: UIView {
     var backgroundColorOfToolbar = UIColor.white
     var textColorOfToolbar = UIColor.black
     
-    var delegate: AlertPickerViewDelegate? {
+    weak var delegate: AlertPickerViewDelegate? {
         didSet {
             pickerView.delegate = delegate
         }
     }
-    var dataSource: AlertPickerViewDataSource? {
+    weak var dataSource: AlertPickerViewDataSource? {
         didSet {
             pickerView.dataSource = dataSource
         }
     }
-    private var selectedRows: [Int]?
+    private var isHiding = false
     
     
     override init(frame: CGRect) {
@@ -85,58 +85,50 @@ class AlertPickerView: UIView {
         self.addSubview(pickerView)
     }
     func showPicker() {
-        if selectedRows == nil {
-            selectedRows = getSelectedRows()
-        }
+        guard let parent = superview else { return }
+        let width = parent.bounds.width
+        let height = heightOfToolbar + heightOfPickerView
+        frame = CGRect(x: 0, y: parent.bounds.height, width: width, height: height)
+        pickerToolbar.frame = CGRect(x: 0, y: 0, width: width, height: heightOfToolbar)
+        pickerView.frame = CGRect(x: 0, y: heightOfToolbar, width: width, height: heightOfPickerView)
+        pickerView.reloadAllComponents()
         delegate?.pickerViewWillShow?(pickerView: pickerView)
         dataSource?.pickerViewWillShow?(pickerView: pickerView)
-        let screenSize = UIScreen.main.bounds.size
-        
-        UIView.animate(withDuration: 0.2 ,animations: { () -> Void in
-            
-            self.frame = CGRect(x:0, y:screenSize.height - (self.heightOfToolbar + self.heightOfPickerView), width:screenSize.width, height:self.heightOfPickerView + self.heightOfToolbar)
-            
-        }) { (completed:Bool) -> Void in
+        UIView.animate(withDuration: 0.2, animations: {
+            self.frame.origin.y = parent.bounds.height - height
+        }) { _ in
+            guard !self.isHiding else { return }
             self.delegate?.pickerViewDidSHow?(pickerView: self.pickerView)
             self.dataSource?.pickerViewDidSHow?(pickerView: self.pickerView)
         }
     }
-    
-    
-    
+
     @objc func cancelPicker(sender: AnyObject) {
+        guard !isHiding else { return }
         hidePicker()
-        restoreSelectedRows()
-        selectedRows = nil
     }
+
     @objc func endPicker(sender: AnyObject) {
+        guard !isHiding else { return }
+        let numbers = (0..<pickerView.numberOfComponents).map {
+            pickerView.selectedRow(inComponent: $0)
+        }
+        delegate?.pickerView?(pickerView: pickerView, didSelect: numbers)
         hidePicker()
-        delegate?.pickerView?(pickerView: pickerView, didSelect: getSelectedRows())
-        selectedRows = nil
     }
+
     private func hidePicker() {
-        let screenSize = UIScreen.main.bounds.size
+        isHiding = true
+        isUserInteractionEnabled = false
         delegate?.pickerViewWillHide?(pickerView: pickerView)
-        UIView.animate(withDuration: 0.2 ,animations: { () -> Void in
-            
-            self.frame = CGRect(x:0, y:screenSize.height, width:screenSize.width, height:self.heightOfToolbar + self.heightOfPickerView)
-            
-        }) { (completed:Bool) -> Void in
+        UIView.animate(withDuration: 0.2, animations: {
+            self.frame.origin.y = self.superview?.bounds.height ?? self.frame.maxY
+        }) { _ in
+            self.removeFromSuperview()
             self.delegate?.pickerViewDidHide?(pickerView: self.pickerView)
         }
     }
-    private func getSelectedRows() -> [Int] {
-        var selectedRows = [Int]()
-        for i in 0 ... pickerView.numberOfComponents - 1 {
-            selectedRows.append(pickerView.selectedRow(inComponent: i))
-        }
-        return selectedRows
-    }
-    private func restoreSelectedRows() {
-        for i in 0..<selectedRows!.count {
-            pickerView.selectRow(selectedRows![i], inComponent: i, animated: true)
-        }
-    }
+
 }
 
 @objc

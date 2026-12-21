@@ -16,10 +16,7 @@ class PersonListViewController: UIViewController, UITableViewDelegate, UITableVi
 
     @IBOutlet var personTableView: UITableView!
     
-    let userDefaults = UserDefaults.standard
-    var personList: Array<[String:String]> = []
-    
-    var gameState = GameState()
+    private var registry = PlayerRegistry()
     
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -29,21 +26,27 @@ class PersonListViewController: UIViewController, UITableViewDelegate, UITableVi
         self.editButtonItem.title = "追加・削除"
         self.navigationItem.rightBarButtonItem = self.editButtonItem
         
-        self.gameState = self.loadGameState() ?? GameState()
         
         let longPressGesture = UILongPressGestureRecognizer(target: self, action: #selector(cellLongPressed(gesture:)))
         personTableView.addGestureRecognizer(longPressGesture)
         
     }
     
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        registry = PlayerRegistry.load()
+        personTableView.reloadData()
+    }
+
     //MARK: - UITableView Delegate Method
     /*
      Cellが選択された際に呼び出される.
      */
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        guard registry.players.indices.contains(indexPath.row) else { return }
         // ダイアログを出して、名前を更新。
         // 編集モードで送信
-        allocateMode(editType: .editMode, personName: gameState.players[indexPath.row].name , currentRow: indexPath.row)
+        allocateMode(editType: .editMode, personName: registry.players[indexPath.row].name , currentRow: indexPath.row)
         
         // TableViewを再読み込み
         personTableView.reloadData()
@@ -53,7 +56,7 @@ class PersonListViewController: UIViewController, UITableViewDelegate, UITableVi
      Cellの総数を返す
      */
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        return gameState.players.count
+        return registry.players.count
     }
     
     /*
@@ -61,15 +64,14 @@ class PersonListViewController: UIViewController, UITableViewDelegate, UITableVi
      */
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "personCell", for: indexPath as IndexPath)
+        guard registry.players.indices.contains(indexPath.row) else { return cell }
         // Cellに値を設定.
-        cell.textLabel!.text = gameState.players[indexPath.row].name
-        if (gameState.youPlayerId == gameState.players[indexPath.row].id) {
+        cell.textLabel?.text = registry.players[indexPath.row].name
+        if (registry.youPlayerId == registry.players[indexPath.row].id) {
             cell.detailTextLabel?.text = "あなた"
         } else {
             cell.detailTextLabel?.text = ""
         }
-        
-        saveGameState()
         
         return cell
     }
@@ -110,10 +112,9 @@ class PersonListViewController: UIViewController, UITableViewDelegate, UITableVi
         // 削除のとき.
         if (editingStyle == UITableViewCell.EditingStyle.delete) {
             // 指定されたセルのオブジェクトをplayersから削除する.
-            gameState.players.remove(at: indexPath.row)
-
-            // UserDefaultに書き込み
-            self.saveGameState()
+            guard registry.players.indices.contains(indexPath.row) else { return }
+            registry.remove(id: registry.players[indexPath.row].id)
+            registry.save()
             
             // TableViewを再読み込み.
             personTableView.reloadData()
@@ -132,37 +133,28 @@ class PersonListViewController: UIViewController, UITableViewDelegate, UITableVi
         // アラートの初期設定
         let alert: UIAlertController = UIAlertController(title: alertTitle, message: alertMsg, preferredStyle:  UIAlertController.Style.alert)
         
-        // OKボタンの処理
-        let defaultAction: UIAlertAction = UIAlertAction(title: "OK", style: UIAlertAction.Style.default, handler:{
-            // ボタンが押された時の処理を書く（クロージャ実装）
-            action in
-            let textFields:Array<UITextField>? = alert.textFields as Array<UITextField>?
-            
-            if (textFields != nil) {
-                for textField:UITextField in textFields! {
-                    if (editType == .editMode) {
-                        // 参加者テーブルの変更
-                        self.gameState.players[currentRow].name = textField.text!
-                        
-                    } else if (editType == .addMode) {
-                        // 参加者テーブルの追加 & UUID追加
-                        self.gameState.players.append(
-                            Player(
-                                id: UUID(),
-                                name: textField.text!,
-                                death: nil
-                            )
-                        )
-
-                    }
-                    self.saveGameState()
-                }
+        let editingID = registry.players.indices.contains(currentRow) ? registry.players[currentRow].id : nil
+        let defaultAction = UIAlertAction(title: "OK", style: .default) { [weak self, weak alert] _ in
+            guard let self = self, let name = alert?.textFields?.first?.text else { return }
+            let succeeded: Bool
+            if editType == .editMode, let id = editingID {
+                succeeded = self.registry.rename(id: id, name: name)
+            } else if editType == .addMode {
+                succeeded = self.registry.add(name: name)
+            } else {
+                return
             }
-            
-            // TableViewを再読み込み
+
+            guard succeeded else {
+                let warning = UIAlertController(title: "登録できません", message: "空欄または同じ名前は登録できません。", preferredStyle: .alert)
+                warning.addAction(UIAlertAction(title: "OK", style: .default))
+                self.present(warning, animated: true)
+                return
+            }
+            self.registry.save()
             self.personTableView.reloadData()
-        })
-        
+        }
+
         // キャンセルボタン
         alert.addAction(UIAlertAction(title: "キャンセル", style: UIAlertAction.Style.cancel))
         alert.addAction(defaultAction)
@@ -171,8 +163,8 @@ class PersonListViewController: UIViewController, UITableViewDelegate, UITableVi
         alert.addTextField(configurationHandler: {(text:UITextField!) -> Void in
             text.placeholder = "入力してください"
             if (editType == .editMode) {
-                if self.gameState.players.indices.contains(currentRow) {
-                    text.text = self.gameState.players[currentRow].name
+                if self.registry.players.indices.contains(currentRow) {
+                    text.text = self.registry.players[currentRow].name
                 } else {
                     text.text = ""
                 }
@@ -192,33 +184,13 @@ class PersonListViewController: UIViewController, UITableViewDelegate, UITableVi
         if (gesture.state == UIGestureRecognizer.State.began) {
             let indexPath = personTableView.indexPathForRow(at: gesture.location(in: personTableView))
             if (indexPath != nil) {
-                gameState.youPlayerId = gameState.players[indexPath!.row].id
-                saveGameState()
+                guard let indexPath = indexPath, registry.players.indices.contains(indexPath.row) else { return }
+                registry.markYourself(id: registry.players[indexPath.row].id)
+                registry.save()
                 personTableView.reloadData()
             }
         }
     }
     
-    
-    //MARK: - UserDefaultの保存 / 読込
-    func saveGameState() {
-        let encoder = JSONEncoder()
-
-        guard let data = try? encoder.encode(gameState) else {
-            return
-        }
-
-        UserDefaults.standard.set(data, forKey: "gameState")
-    }
-
-
-    func loadGameState() -> GameState? {
-        guard let data = UserDefaults.standard.data(forKey: "gameState") else {
-            return nil
-        }
-
-        let decoder = JSONDecoder()
-        return try? decoder.decode(GameState.self, from: data)
-    }
     
 }
