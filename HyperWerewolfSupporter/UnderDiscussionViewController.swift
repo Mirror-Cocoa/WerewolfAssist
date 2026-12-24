@@ -33,51 +33,36 @@ class UnderDiscussionViewController: UIViewController, AlertPickerViewDelegate, 
     @IBOutlet weak var currentView: UIImageView!
     @IBOutlet weak var descriptionLabel: UILabel!
 
-    private var innerTableList: [UIView] = []
-    private var seatFrames: [CGRect] = []
-    private var statusViews: [UUID: UIView] = [:]
-    private var deathViews: [UUID: UIImageView] = [:]
+    private let boardRenderer = DiscussionBoardRenderer()
+    private let resultRenderer = DiscussionResultRenderer()
+    private let timerController = DiscussionTimerController()
+    private var roleInput = DiscussionRoleInput()
+    private var dayInput = DiscussionDayInput()
+
     private var descSubLabelArray: [UILabel] = []
-
-    private var timer: Timer?
-    private var countdown = DiscussionCountdown()
-    private enum DiscussionAction {
-        case co, white, black, melt, none
-    }
-    private var currentRole: Role = .none
-    private var currentAction: DiscussionAction = .none
-
     private var dragSource: UUID?
     private var draggingView: UIView?
-
-    private enum PickerChoice {
-        case placeholder, noDeath, player(UUID)
-    }
     private var pickerView: AlertPickerView?
-    private var pickerChoices: [PickerChoice] = []
     private var pickerSelection: [Int]?
-    private var pendingHang: UUID?
-    private var selectingKilled = false
-
-    private let resultLen: CGFloat = 29
-    private let fortuneRow = 1
-    private let spiritRow = 5
-    private let hangRow = 9
-    private let killedRow = 10
-    private var resultLabels: [Int: UILabel] = [:]
+    private var displayedTimerRunning: Bool?
 
     override func viewDidLoad() {
         super.viewDidLoad()
         navigationItem.hidesBackButton = true
         endButton.isEnabled = true
+
         timerStepper.maximumValue = Double(DiscussionCountdown.maximumSeconds)
-        refreshTimer()
+        timerController.onUpdate = { [weak self] seconds, running in
+            self?.renderTimer(seconds: seconds, running: running)
+        }
+        timerController.refresh()
         NotificationCenter.default.addObserver(self, selector: #selector(sceneDidActivate(_:)),
                                                name: UIScene.didActivateNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(sceneDidEnterBackground(_:)),
                                                name: UIScene.didEnterBackgroundNotification, object: nil)
-        createResultTable()
 
+        resultRenderer.build(in: resultContentView)
+        refreshDiscussion()
         calendarStepper.maximumValue = Double(GameSession.maxDay)
         calendarStepper.wraps = false
         syncCalendar()
@@ -94,172 +79,85 @@ class UnderDiscussionViewController: UIViewController, AlertPickerViewDelegate, 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard let session = session else { return }
+        let presentation = DiscussionPresentation(session: session)
         let outerRect = outerTable.convert(outerTable.bounds, to: view)
-        let frames = TableDrawUtil.seatFrames(positionCount: session.state.players.count, outerRect: outerRect)
-        guard frames != seatFrames else { return }
-        seatFrames = frames
-        resetDrag()
-        innerTableList.forEach { $0.removeFromSuperview() }
-        statusViews.values.forEach { $0.removeFromSuperview() }
-        deathViews.values.forEach { $0.removeFromSuperview() }
-        innerTableList.removeAll()
-        statusViews.removeAll()
-        deathViews.removeAll()
-
-        for (player, frame) in zip(session.state.players, frames) {
-            let table = UIView(frame: frame)
-            table.backgroundColor = UIColor(red: 230/255, green: 1, blue: 230/255, alpha: 0.9)
-            table.layer.borderColor = UIColor.black.cgColor
-            table.layer.borderWidth = 1
-            let label = makeLabel(text: PlayerNameDisplay.compact(player.name), frame: table.bounds)
-            table.addSubview(label)
-            table.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tableTapped(sender:))))
-            table.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(handlePan(gesture:))))
-            view.addSubview(table)
-            innerTableList.append(table)
-
-            let status = UIView(frame: statusFrame(for: frame, outer: outerRect))
-            status.isUserInteractionEnabled = false
-            view.addSubview(status)
-            statusViews[player.id] = status
-
-            let death = UIImageView(frame: frame)
-            death.contentMode = .scaleAspectFit
-            death.alpha = 0.7
-            death.isUserInteractionEnabled = false
-            view.addSubview(death)
-            deathViews[player.id] = death
-        }
-        refreshStatusViews()
+        boardRenderer.layout(seats: presentation.seats, outerRect: outerRect, in: view,
+                             willRebuild: { self.resetDrag() },
+                             configureGestures: { table in
+            table.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(UnderDiscussionViewController.tableTapped(sender:))))
+            table.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(UnderDiscussionViewController.handlePan(gesture:))))
+        }, roleImage: { self.image(for: $0) })
     }
 
-    private func statusFrame(for table: CGRect, outer: CGRect) -> CGRect {
-        let size: CGFloat = 35
-        var origin = CGPoint(x: table.midX - size / 2, y: table.maxY)
-        if abs(table.maxY - outer.maxY) < 1 {
-            origin.y = table.maxY
-        } else if abs(table.minY - outer.minY) < 1 {
-            origin.y = table.minY - size
-        } else if abs(table.minX - outer.minX) < 1 {
-            origin = CGPoint(x: table.minX - size, y: table.midY - size / 2)
-        } else if abs(table.maxX - outer.maxX) < 1 {
-            origin = CGPoint(x: table.maxX, y: table.midY - size / 2)
-        }
-        return CGRect(origin: origin, size: CGSize(width: size, height: size))
+    private func refreshDiscussion() {
+        guard let session = session else { return }
+        let presentation = DiscussionPresentation(session: session)
+        resultRenderer.render(cells: presentation.resultCells)
+        boardRenderer.render(seats: presentation.seats, roleImage: { self.image(for: $0) })
     }
 
-    private func makeLabel(text: String, frame: CGRect) -> UILabel {
-        let label = UILabel(frame: frame)
-        label.text = text
-        label.textAlignment = .center
-        label.textColor = .black
-        label.adjustsFontSizeToFitWidth = true
-        label.minimumScaleFactor = 0.3
-        label.isUserInteractionEnabled = false
-        return label
-    }
-
-    private func playerID(for table: UIView) -> UUID? {
-        guard let session = session,
-              let index = innerTableList.firstIndex(where: { $0 === table }),
-              session.state.players.indices.contains(index) else { return nil }
-        return session.state.players[index].id
-    }
-
-    // MARK: - タイマーと対戦終了
-    // Timer はUI更新専用。OSにプロセスを一時停止されても、復帰時に経過時間を反映する。
-    private func refreshTimer(at now: Date = Date()) {
-        countdown.expireIfNeeded(at: now)
-        let seconds = countdown.remainingSeconds(at: now)
+    // MARK: - タイマー（表示とライフサイクルの橋渡し）
+    private func renderTimer(seconds: Int, running: Bool) {
         if timerStepper.value != Double(seconds) {
             timerStepper.value = Double(seconds)
         }
         let text = String(format: "%02d:%02d", seconds / 60, seconds % 60)
         if timerLabel.text != text { timerLabel.text = text }
-
-        if countdown.isRunning {
-            guard timer == nil else { return }
-            timeStartButton.setImage(UIImage(named: "time_pause"), for: .normal)
-            let newTimer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
-                self?.refreshTimer()
-            }
-            timer = newTimer
-            // スクロールやステッパー操作中もUI更新を継続する。
-            RunLoop.main.add(newTimer, forMode: .common)
-        } else {
-            invalidateDisplayTimer()
-            timeStartButton.setImage(UIImage(named: "time_start"), for: .normal)
+        if displayedTimerRunning != running {
+            timeStartButton.setImage(UIImage(named: running ? "time_pause" : "time_start"), for: .normal)
+            displayedTimerRunning = running
         }
-    }
-
-    private func invalidateDisplayTimer() {
-        timer?.invalidate()
-        timer = nil
     }
 
     @IBAction func tapStart(_ sender: Any) {
-        let now = Date()
-        countdown.expireIfNeeded(at: now)
-        if countdown.isRunning {
-            countdown.pause(at: now)
-        } else {
-            countdown.start(at: now)
-        }
-        refreshTimer(at: now)
+        timerController.toggle()
     }
 
     @IBAction func tapStop(_ sender: Any) {
-        countdown.stop()
-        refreshTimer()
+        timerController.stop()
     }
 
     @IBAction func onStepperChange(_ sender: Any) {
-        let now = Date()
-        countdown.setRemainingSeconds(Int(timerStepper.value), at: now)
-        refreshTimer(at: now)
+        timerController.setRemainingSeconds(Int(timerStepper.value))
     }
 
     @objc private func sceneDidEnterBackground(_ notification: Notification) {
         guard let scene = notification.object as? UIWindowScene,
               viewIfLoaded?.window?.windowScene === scene else { return }
-        // 終了予定時刻は保持したまま、非表示中の描画処理だけ止める。
-        invalidateDisplayTimer()
+        timerController.suspendDisplayUpdates()
     }
 
     @objc private func sceneDidActivate(_ notification: Notification) {
         guard let scene = notification.object as? UIWindowScene,
               viewIfLoaded?.window?.windowScene === scene else { return }
-        refreshTimer()
+        timerController.resumeDisplayUpdates()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        refreshTimer()
+        timerController.resumeDisplayUpdates()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        invalidateDisplayTimer()
+        timerController.suspendDisplayUpdates()
         resetDrag()
     }
 
-    deinit {
-        timer?.invalidate()
-        NotificationCenter.default.removeObserver(self)
-    }
+    deinit { NotificationCenter.default.removeObserver(self) }
 
     @IBAction func endGame(_ sender: Any) {
-        countdown.stop()
-        invalidateDisplayTimer()
+        timerController.stop()
+        timerController.suspendDisplayUpdates()
+        dayInput.cancel()
         pickerView?.delegate = nil
         pickerView?.dataSource = nil
         pickerView?.removeFromSuperview()
         pickerView = nil
-        // 新しいホームを積み続けず、元のホームに戻る。
         navigationController?.popToRootViewController(animated: true)
     }
 
-    // MARK: - 日付と吊り・噛み
+    // MARK: - 日付と吊り・噛み（ピッカーと入力状態の橋渡し）
     private func syncCalendar() {
         guard let session = session else { return }
         let day = session.state.currentDay
@@ -270,35 +168,18 @@ class UnderDiscussionViewController: UIViewController, AlertPickerViewDelegate, 
 
     @IBAction func calendarChange(_ sender: Any) {
         guard let session = session, pickerView == nil else { return }
-        let requestedDay = Int(calendarStepper.value)
-        if session.selectDay(requestedDay) {
-            syncCalendar()
-        } else if requestedDay == session.latestDay + 1 && requestedDay <= GameSession.maxDay {
-            pendingHang = nil
-            selectingKilled = false
-            createPicker()
-        } else {
-            syncCalendar()
+        switch dayInput.request(day: Int(calendarStepper.value), in: session) {
+        case .showPicker: createPicker()
+        case .selected, .ignored: syncCalendar()
         }
     }
 
     private func createPicker() {
         guard let session = session else { return }
-        let players = session.state.players.filter { $0.isAlive && $0.id != pendingHang }
-        pickerChoices = [.placeholder]
-        if selectingKilled { pickerChoices.append(.noDeath) }
-        pickerChoices.append(contentsOf: players.map { .player($0.id) })
         pickerSelection = nil
 
         let picker = AlertPickerView()
-        picker.items = pickerChoices.map { choice in
-            switch choice {
-            case .placeholder:
-                return selectingKilled ? "【噛まれた人を選択】" : "【吊られた人を選択】"
-            case .noDeath: return "GJ"
-            case .player(let id): return session.name(of: id)
-            }
-        }
+        picker.items = dayInput.choices.map { dayInput.title(for: $0, in: session) }
         pickerView = picker
         view.addSubview(picker)
         picker.delegate = self
@@ -308,11 +189,11 @@ class UnderDiscussionViewController: UIViewController, AlertPickerViewDelegate, 
     }
 
     func numberOfComponents(in pickerView: UIPickerView) -> Int {
-        return selectingKilled ? 2 : 1
+        return dayInput.componentCount
     }
 
     func pickerView(_ pickerView: UIPickerView, numberOfRowsInComponent component: Int) -> Int {
-        return pickerChoices.count
+        return dayInput.choices.count
     }
 
     func pickerView(_ pickerView: UIPickerView, titleForRow row: Int, forComponent component: Int) -> String? {
@@ -332,142 +213,23 @@ class UnderDiscussionViewController: UIViewController, AlertPickerViewDelegate, 
         self.pickerView = nil
         pickerSelection = nil
 
-        guard let session = session, let selection = rows,
-              selection.allSatisfy({ pickerChoices.indices.contains($0) }),
-              let first = selection.first else {
-            cancelDayChange()
+        guard let session = session else {
+            dayInput.cancel()
+            syncCalendar()
             return
         }
-
-        if !selectingKilled {
-            guard case .player(let id) = pickerChoices[first] else {
-                cancelDayChange()
-                return
-            }
-            pendingHang = id
-            selectingKilled = true
+        switch dayInput.finish(selection: rows, in: session) {
+        case .showKilledPicker:
             createPicker()
-            return
-        }
-
-        guard let hanged = pendingHang, selection.count == 2 else {
-            cancelDayChange()
-            return
-        }
-
-        var killed: [UUID] = []
-        switch pickerChoices[first] {
-        case .placeholder:
-            cancelDayChange()
-            return
-        case .noDeath:
-            if case .player = pickerChoices[selection[1]] {
-                cancelDayChange()
-                return
-            }
-        case .player(let id):
-            killed.append(id)
-            if case .player(let second) = pickerChoices[selection[1]] {
-                killed.append(second)
-            }
-        }
-
-        if session.advanceDay(hanged: hanged, killed: killed) {
-            refreshResultTable()
-            refreshStatusViews()
-        }
-        cancelDayChange()
-    }
-
-    private func cancelDayChange() {
-        pendingHang = nil
-        selectingKilled = false
-        pickerChoices.removeAll()
-        syncCalendar()
-    }
-
-    // MARK: - 結果表（固定のセルを生成し、モデルからラベルだけ更新）
-    private func createResultTable() {
-        let titles = ["", "占", "", "", "", "霊", "", "", "", "吊", "噛"]
-        for (row, title) in titles.enumerated() {
-            makeResultCell(row: row, column: 0, width: resultLen, text: title)
-            for day in 1...GameSession.maxDay {
-                let column = (day * 2) - 1
-                if row == 0 || row == hangRow {
-                    makeResultCell(row: row, column: column, width: resultLen * 2,
-                                   text: row == 0 ? "\(day)日目" : "")
-                } else {
-                    let header = row == fortuneRow || row == spiritRow
-                    makeResultCell(row: row, column: column, width: resultLen, text: header ? "対象" : "")
-                    makeResultCell(row: row, column: column + 1, width: resultLen, text: header ? "結果" : "")
-                }
-            }
-        }
-        refreshResultTable()
-    }
-
-    private func makeResultCell(row: Int, column: Int, width: CGFloat, text: String) {
-        let frame = CGRect(x: CGFloat(column) * resultLen, y: CGFloat(row) * resultLen,
-                           width: width, height: resultLen)
-        let cell = UIView(frame: frame)
-        cell.backgroundColor = .white
-        cell.layer.borderColor = UIColor.gray.cgColor
-        cell.layer.borderWidth = 0.5
-        let label = makeLabel(text: text, frame: cell.bounds)
-        cell.addSubview(label)
-        resultContentView.addSubview(cell)
-        resultLabels[row * 31 + column] = label
-    }
-
-    private func setResult(row: Int, column: Int, text: String) {
-        resultLabels[row * 31 + column]?.text = text
-    }
-
-    private func refreshResultTable() {
-        guard let session = session else { return }
-        let state = session.state
-        for row in [fortuneRow + 1, fortuneRow + 2, fortuneRow + 3,
-                    spiritRow + 1, spiritRow + 2, spiritRow + 3, hangRow, killedRow] {
-            for column in 0...30 {
-                if column == 0 && (row == hangRow || row == killedRow) { continue }
-                setResult(row: row, column: column, text: "")
-            }
-        }
-
-        for (index, id) in session.claimants(for: .fortune).enumerated() {
-            let row = fortuneRow + index + 1
-            setResult(row: row, column: 0, text: PlayerNameDisplay.compact(session.name(of: id)))
-            for result in state.fortuneResults.filter({ $0.from == id }) {
-                let column = result.day * 2 - 1
-                setResult(row: row, column: column, text: PlayerNameDisplay.compact(session.name(of: result.to)))
-                setResult(row: row, column: column + 1, text: fortuneText(result.result))
-            }
-        }
-        for (index, id) in session.claimants(for: .spirit).enumerated() {
-            let row = spiritRow + index + 1
-            setResult(row: row, column: 0, text: PlayerNameDisplay.compact(session.name(of: id)))
-            for result in state.spiritResults.filter({ $0.from == id }) {
-                let column = result.day * 2 - 1
-                setResult(row: row, column: column, text: PlayerNameDisplay.compact(session.name(of: result.to)))
-                setResult(row: row, column: column + 1, text: result.result == .white ? "白" : "黒")
-            }
-        }
-        for player in state.players {
-            if let death = player.death, death.cause == .hang {
-                setResult(row: hangRow, column: death.day * 2 - 1, text: PlayerNameDisplay.compact(player.name))
-            }
-        }
-        if session.latestDay > 1 {
-            for day in 2...session.latestDay {
-                let victims = state.players.filter { $0.death?.day == day && $0.death?.cause == .killed }
-                let column = day * 2 - 3
-                setResult(row: killedRow, column: column, text: victims.first.map { PlayerNameDisplay.compact($0.name) } ?? "-")
-                setResult(row: killedRow, column: column + 1, text: victims.dropFirst().first.map { PlayerNameDisplay.compact($0.name) } ?? "-")
-            }
+        case .advanced:
+            refreshDiscussion()
+            syncCalendar()
+        case .cancelled:
+            syncCalendar()
         }
     }
 
-    // MARK: - CO / 占い / 霊能
+    // MARK: - 役職・操作モード（UIKit のタップと入力状態の橋渡し）
     private func roleIconView(for role: Role) -> UIView? {
         switch role {
         case .fortune: return fortuneView
@@ -492,21 +254,19 @@ class UnderDiscussionViewController: UIViewController, AlertPickerViewDelegate, 
         let roles: [Role] = [.fortune, .spirit, .hunter, .sharer, .madman, .werewolf]
         guard let role = roles.first(where: { roleIconView(for: $0) === tapped }) else { return }
         resetDrag()
-        currentRole = role
-        currentAction = .co
+        roleInput.selectRole(role)
         currentView.image = image(for: role)
         currentView.contentMode = .scaleAspectFit
 
         descSubLabelArray.forEach { $0.removeFromSuperview() }
         descSubLabelArray.removeAll()
-        descriptionLabel.text = "CO"
+        descriptionLabel.text = DiscussionAction.co.rawValue
         descriptionLabel.backgroundColor = .cyan
         descriptionLabel.textAlignment = .center
         descriptionLabel.sizeToFit()
-        let actions = role == .fortune ? ["白", "黒", "溶"] : role == .spirit ? ["白", "黒"] : []
         var previous = descriptionLabel!
-        for action in actions {
-            let label = makeLabel(text: action, frame: .zero)
+        for action in roleInput.resultActions {
+            let label = makeDiscussionLabel(text: action.rawValue, frame: .zero)
             label.translatesAutoresizingMaskIntoConstraints = false
             label.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(descTapped(sender:))))
             view.addSubview(label)
@@ -524,70 +284,49 @@ class UnderDiscussionViewController: UIViewController, AlertPickerViewDelegate, 
 
     private func refreshActionLabels() {
         guard let session = session else { return }
-        let enabled = !session.claimants(for: currentRole).isEmpty
-        descriptionLabel.backgroundColor = currentAction == .co ? .cyan : .white
+        let enabled = roleInput.resultsEnabled(in: session)
+        descriptionLabel.backgroundColor = roleInput.action == .co ? .cyan : .white
         for label in descSubLabelArray {
             label.isUserInteractionEnabled = enabled
-            let selected = (label.text == "白" && currentAction == .white)
-                || (label.text == "黒" && currentAction == .black)
-                || (label.text == "溶" && currentAction == .melt)
+            let selected = label.text == roleInput.action.rawValue
             label.backgroundColor = !enabled ? .gray : selected ? .cyan : .white
         }
     }
 
     @objc func descTapped(sender: UITapGestureRecognizer) {
-        guard pickerView == nil, let label = sender.view as? UILabel else { return }
-        switch label.text {
-        case "CO": currentAction = .co
-        case "白": currentAction = .white
-        case "黒": currentAction = .black
-        case "溶": currentAction = .melt
-        default: return
-        }
+        guard pickerView == nil, let label = sender.view as? UILabel,
+              let text = label.text, let action = DiscussionAction(rawValue: text),
+              action != .none else { return }
+        roleInput.selectAction(action)
         resetDrag()
         refreshActionLabels()
     }
 
     @objc func tableTapped(sender: UITapGestureRecognizer) {
         guard pickerView == nil, let session = session,
-              let table = sender.view, let id = playerID(for: table) else { return }
+              let table = sender.view, let id = boardRenderer.playerID(for: table) else { return }
 
-        if currentAction == .co {
-            if session.recordCO(playerID: id, role: currentRole) {
-                refreshActionLabels()
-                refreshResultTable()
-                refreshStatusViews()
-            } else if (currentRole == .fortune || currentRole == .spirit),
-                      session.claimants(for: currentRole).count >= GameSession.maxResultClaimants,
-                      !session.claimants(for: currentRole).contains(id) {
-                let warning = UIAlertController(title: "結果表の上限", message: "占い・霊能COはそれぞれ3人まで登録できます。", preferredStyle: .alert)
-                warning.addAction(UIAlertAction(title: "OK", style: .default))
-                present(warning, animated: true)
-            }
-        } else if currentRole == .spirit {
-            let result: SpiritResultType
-            switch currentAction {
-            case .white: result = .white
-            case .black: result = .black
-            default: return
-            }
-            if session.recordSpirit(from: id, result: result) {
-                refreshResultTable()
-                refreshStatusViews()
-            }
+        switch roleInput.tap(playerID: id, in: session) {
+        case .updated:
+            refreshActionLabels()
+            refreshDiscussion()
+        case .resultLimit:
+            let warning = UIAlertController(title: "結果表の上限", message: "占い・霊能COはそれぞれ3人まで登録できます。", preferredStyle: .alert)
+            warning.addAction(UIAlertAction(title: "OK", style: .default))
+            present(warning, animated: true)
+        case .ignored:
+            break
         }
     }
 
-    // 占い師をドラッグして対象へドロップ。
+    // ジェスチャーは UIKit に残し、実際の占い登録は入力側に委譲する。
     @objc func handlePan(gesture: UIPanGestureRecognizer) {
         switch gesture.state {
         case .began:
             resetDrag()
-            guard pickerView == nil, currentRole == .fortune,
-                  currentAction == .white || currentAction == .black || currentAction == .melt,
-                  let session = session, let source = gesture.view,
-                  let id = playerID(for: source),
-                  session.claimants(for: .fortune).contains(id),
+            guard pickerView == nil, let session = session, let source = gesture.view,
+                  let id = boardRenderer.playerID(for: source),
+                  roleInput.canStartFortune(from: id, in: session),
                   let snapshot = source.snapshotView(afterScreenUpdates: false) else { return }
             dragSource = id
             draggingView = snapshot
@@ -598,22 +337,14 @@ class UnderDiscussionViewController: UIViewController, AlertPickerViewDelegate, 
         case .ended:
             defer { resetDrag() }
             guard let from = dragSource, let session = session,
-                  let target = innerTableList.first(where: { $0.frame.contains(gesture.location(in: view)) }),
-                  let to = playerID(for: target), to != from,
-                  currentRole == .fortune else { return }
-            let result: FortuneResultType
-            switch currentAction {
-            case .white: result = .white
-            case .black: result = .black
-            case .melt: result = .melt
-            default: return
+                  let to = boardRenderer.playerID(at: gesture.location(in: view)) else { return }
+            if roleInput.recordFortune(from: from, to: to, in: session) {
+                refreshDiscussion()
             }
-            if session.recordFortune(from: from, to: to, result: result) {
-                refreshResultTable()
-                refreshStatusViews()
-            }
-        case .cancelled, .failed: resetDrag()
-        default: break
+        case .cancelled, .failed:
+            resetDrag()
+        default:
+            break
         }
     }
 
@@ -621,59 +352,5 @@ class UnderDiscussionViewController: UIViewController, AlertPickerViewDelegate, 
         draggingView?.removeFromSuperview()
         draggingView = nil
         dragSource = nil
-    }
-
-    private func fortuneText(_ result: FortuneResultType, symbol: Bool = false) -> String {
-        switch result {
-        case .white: return symbol ? "○" : "白"
-        case .black: return symbol ? "●" : "黒"
-        case .melt: return "溶"
-        }
-    }
-
-    // 描画はモデルの全記録から再生成。別の占い師の結果を消さない。
-    private func refreshStatusViews() {
-        guard let session = session else { return }
-        let state = session.state
-        for player in state.players {
-            guard let status = statusViews[player.id] else { continue }
-            status.subviews.forEach { $0.removeFromSuperview() }
-            let roles = state.roleCOs.filter { $0.playerId == player.id }.map { $0.role }
-            let fortunes = state.fortuneResults.filter { $0.to == player.id }
-                .sorted { $0.day < $1.day }
-            let spirits = state.spiritResults.filter { $0.to == player.id }
-                .sorted { $0.day < $1.day }
-            let hasInfo = !roles.isEmpty || !fortunes.isEmpty || !spirits.isEmpty
-            status.backgroundColor = hasInfo ? .white : .gray
-            status.layer.borderWidth = hasInfo ? 1 : 0
-            status.layer.borderColor = UIColor.black.cgColor
-            let width = status.bounds.width
-            let height = status.bounds.height
-            let iconHeight = roles.isEmpty ? 0 : height / 2
-            for (index, role) in roles.enumerated() {
-                let icon = UIImageView(image: image(for: role))
-                icon.frame = CGRect(x: CGFloat(index) * width / 2, y: 0, width: width / 2, height: iconHeight)
-                icon.contentMode = .scaleAspectFit
-                status.addSubview(icon)
-            }
-            // 座席の表示領域は小さいため、全日・全件の詳細は結果表で確認できる。
-            let entries = fortunes.map {
-                String(session.name(of: $0.from).prefix(1)) + fortuneText($0.result, symbol: true)
-            } + spirits.map {
-                String(session.name(of: $0.from).prefix(1)) + ($0.result == .white ? "○" : "●")
-            }
-            if !entries.isEmpty {
-                let label = makeLabel(text: entries.joined(separator: "/"),
-                                      frame: CGRect(x: 0, y: iconHeight, width: width, height: height - iconHeight))
-                label.font = .systemFont(ofSize: 10)
-                label.numberOfLines = 2
-                status.addSubview(label)
-            }
-            if let death = player.death {
-                deathViews[player.id]?.image = UIImage(named: death.cause == .hang ? "ghost" : "knife")
-            } else {
-                deathViews[player.id]?.image = nil
-            }
-        }
     }
 }

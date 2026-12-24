@@ -1,5 +1,5 @@
 // Run from the repository root on a Mac with Xcode/Swift installed:
-// swiftc HyperWerewolfSupporter/Models/GameModels.swift Tests/GameSessionSmokeTests.swift -o /tmp/werewolf-session-tests
+// swiftc HyperWerewolfSupporter/Models/GameModels.swift HyperWerewolfSupporter/Discussion/DiscussionPresentation.swift HyperWerewolfSupporter/Discussion/DiscussionInteraction.swift HyperWerewolfSupporter/Discussion/DiscussionTimerController.swift Tests/GameSessionSmokeTests.swift -o /tmp/werewolf-session-tests
 // /tmp/werewolf-session-tests
 import Foundation
 
@@ -8,6 +8,8 @@ struct GameSessionSmokeTests {
     static func main() {
         testCountdown()
         testCompactNames()
+        testDiscussionComponents()
+        testDiscussionTimerController()
         let suite = "WerewolfSessionTests." + UUID().uuidString
         guard let defaults = UserDefaults(suiteName: suite) else { fatalError("test defaults") }
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -176,4 +178,166 @@ struct GameSessionSmokeTests {
         precondition(PlayerNameDisplay.compact("あいうえお") == "あいう…")
         precondition(PlayerNameDisplay.compact("👨‍👩‍👧‍👦あいうえ") == "👨‍👩‍👧‍👦あい…")
     }
+
+    private static func testDiscussionComponents() {
+        var registry = PlayerRegistry()
+        for name in ["AliceLong", "Bob", "Carol", "David", "Eve", "Frank"] {
+            precondition(registry.add(name: name))
+        }
+        let ids = registry.players.map { $0.id }
+        let a = ids[0], b = ids[1], c = ids[2], d = ids[3], e = ids[4], f = ids[5]
+        registry.markYourself(id: a)
+        guard let session = GameSession(registry: registry, seatIDs: ids, seatCount: ids.count) else {
+            fatalError("discussion test session")
+        }
+
+        var input = DiscussionRoleInput()
+        precondition(input.tap(playerID: a, in: session) == .ignored)
+        input.selectRole(.fortune)
+        precondition(input.resultActions == [.white, .black, .melt])
+        precondition(!input.resultsEnabled(in: session))
+        precondition(input.tap(playerID: a, in: session) == .updated)
+        precondition(input.tap(playerID: b, in: session) == .updated)
+        precondition(input.tap(playerID: e, in: session) == .updated)
+        precondition(input.tap(playerID: f, in: session) == .resultLimit)
+        precondition(input.resultsEnabled(in: session))
+        input.selectAction(.white)
+        precondition(input.canStartFortune(from: a, in: session))
+        precondition(!input.canStartFortune(from: c, in: session))
+        precondition(!input.recordFortune(from: a, to: a, in: session))
+        precondition(!input.recordFortune(from: c, to: a, in: session))
+        precondition(input.recordFortune(from: a, to: c, in: session))
+        input.selectAction(.black)
+        precondition(input.recordFortune(from: b, to: c, in: session))
+
+        input.selectRole(.spirit)
+        precondition(input.tap(playerID: d, in: session) == .updated)
+        input.selectAction(.white)
+        precondition(input.tap(playerID: d, in: session) == .ignored) // 1日目
+        input.selectAction(.melt) // 霊能で溶けは選択できない
+        precondition(input.action == .white)
+
+        var days = DiscussionDayInput()
+        func row(_ choice: DiscussionDayInput.Choice) -> Int {
+            guard let index = days.choices.firstIndex(of: choice) else { fatalError("missing choice") }
+            return index
+        }
+        precondition(days.request(day: 2, in: session) == .showPicker)
+        precondition(days.componentCount == 1)
+        precondition(days.finish(selection: nil, in: session) == .cancelled)
+        precondition(session.state.currentDay == 1)
+
+        precondition(days.request(day: 2, in: session) == .showPicker)
+        let hang = row(.player(c))
+        precondition(days.finish(selection: [hang], in: session) == .showKilledPicker)
+        precondition(days.componentCount == 2)
+        precondition(!days.choices.contains(.player(c)))
+        precondition(session.player(id: c)?.isAlive == true)
+        let duplicate = row(.player(f))
+        precondition(days.finish(selection: [duplicate, duplicate], in: session) == .cancelled)
+        precondition(session.state.currentDay == 1 && session.state.players.allSatisfy { $0.isAlive })
+
+        precondition(days.request(day: 2, in: session) == .showPicker)
+        let hangAgain = row(.player(c))
+        precondition(days.finish(selection: [hangAgain], in: session) == .showKilledPicker)
+        let gj = row(.noDeath)
+        let victim = row(.player(f))
+        precondition(days.finish(selection: [gj, victim], in: session) == .cancelled)
+        precondition(session.state.currentDay == 1)
+
+        precondition(days.request(day: 2, in: session) == .showPicker)
+        let hangFinal = row(.player(c))
+        precondition(days.finish(selection: [hangFinal], in: session) == .showKilledPicker)
+        let killed = row(.player(f))
+        let noSecond = row(.noDeath)
+        precondition(days.finish(selection: [killed, noSecond], in: session) == .advanced)
+        precondition(session.state.currentDay == 2)
+        precondition(session.player(id: c)?.death?.cause == .hang)
+        precondition(session.player(id: f)?.death?.cause == .killed)
+        precondition(days.choices.isEmpty)
+        precondition(input.tap(playerID: d, in: session) == .updated)
+
+        // 死亡者にも後からCOできるという既存仕様を保持する。
+        input.selectRole(.hunter)
+        precondition(input.tap(playerID: f, in: session) == .updated)
+        let presentation = DiscussionPresentation(session: session)
+        precondition(presentation.seats.map { $0.id } == ids)
+        precondition(presentation.seats.first?.name == "Ali…")
+        guard let carol = presentation.seats.first(where: { $0.id == c }) else { fatalError("seat") }
+        precondition(carol.deathCause == .hang)
+        precondition(carol.resultSummary.contains("A○") && carol.resultSummary.contains("B●")
+                     && carol.resultSummary.contains("D○"))
+        let cells = presentation.resultCells
+        precondition(cells.contains(DiscussionResultCell(row: 2, column: 0, text: "Ali…")))
+        precondition(cells.contains(DiscussionResultCell(row: 2, column: 1, text: "Car…")))
+        precondition(cells.contains(DiscussionResultCell(row: 2, column: 2, text: "白")))
+        precondition(cells.contains(DiscussionResultCell(row: 3, column: 2, text: "黒")))
+        precondition(cells.contains(DiscussionResultCell(row: 6, column: 4, text: "白")))
+        precondition(cells.contains(DiscussionResultCell(row: 9, column: 1, text: "Car…")))
+        precondition(cells.contains(DiscussionResultCell(row: 10, column: 1, text: "Fra…")))
+        precondition(days.request(day: 1, in: session) == .selected)
+        // Time Travel は未実装。表示は最新状態を維持する。
+        let past = DiscussionPresentation(session: session)
+        precondition(past.seats.first(where: { $0.id == c })?.deathCause == .hang)
+        precondition(past.resultCells == cells)
+
+        // 吊り確定後のキャンセル、GJ、2人噛みも入力コンポーネント経由で確認。
+        guard let replay = GameSession(registry: registry, seatIDs: ids, seatCount: ids.count) else {
+            fatalError("replay")
+        }
+        precondition(days.request(day: 2, in: replay) == .showPicker)
+        let firstHang = row(.player(c))
+        precondition(days.finish(selection: [firstHang], in: replay) == .showKilledPicker)
+        precondition(days.finish(selection: nil, in: replay) == .cancelled)
+        precondition(replay.state.players.allSatisfy { $0.isAlive })
+
+        precondition(days.request(day: 2, in: replay) == .showPicker)
+        let secondHang = row(.player(c))
+        precondition(days.finish(selection: [secondHang], in: replay) == .showKilledPicker)
+        let noDeath = row(.noDeath)
+        precondition(days.finish(selection: [noDeath, noDeath], in: replay) == .advanced)
+        precondition(replay.state.currentDay == 2 && replay.player(id: f)?.isAlive == true)
+
+        precondition(days.request(day: 3, in: replay) == .showPicker)
+        let thirdHang = row(.player(d))
+        precondition(days.finish(selection: [thirdHang], in: replay) == .showKilledPicker)
+        let victim1 = row(.player(e)), victim2 = row(.player(f))
+        precondition(days.finish(selection: [victim1, victim2], in: replay) == .advanced)
+        precondition(replay.player(id: e)?.death?.cause == .killed)
+        precondition(replay.player(id: f)?.death?.cause == .killed)
+        precondition(replay.state.currentDay == 3)
+    }
+
+    private static func testDiscussionTimerController() {
+        var now = Date(timeIntervalSince1970: 1000)
+        let timer = DiscussionTimerController(now: { now })
+        var seconds = -1
+        var running = false
+        timer.onUpdate = { remaining, active in
+            seconds = remaining
+            running = active
+        }
+        timer.refresh()
+        precondition(seconds == 240 && !running)
+        timer.toggle()
+        precondition(seconds == 240 && running)
+        timer.suspendDisplayUpdates()
+        now = now.addingTimeInterval(30)
+        timer.resumeDisplayUpdates()
+        precondition(seconds == 210 && running)
+        timer.suspendDisplayUpdates()
+        now = now.addingTimeInterval(220)
+        timer.resumeDisplayUpdates()
+        precondition(seconds == 0 && !running)
+        timer.setRemainingSeconds(60)
+        precondition(seconds == 60 && !running)
+        timer.toggle()
+        now = now.addingTimeInterval(5)
+        timer.toggle()
+        precondition(seconds == 55 && !running)
+        timer.stop()
+        precondition(seconds == 0 && !running)
+        timer.suspendDisplayUpdates()
+    }
+
 }

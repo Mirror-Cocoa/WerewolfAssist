@@ -12,7 +12,11 @@
 ## モデルのテスト (Mac)
 
 ```sh
-swiftc HyperWerewolfSupporter/Models/GameModels.swift Tests/GameSessionSmokeTests.swift -o /tmp/werewolf-session-tests
+swiftc HyperWerewolfSupporter/Models/GameModels.swift \
+  HyperWerewolfSupporter/Discussion/DiscussionPresentation.swift \
+  HyperWerewolfSupporter/Discussion/DiscussionInteraction.swift \
+  HyperWerewolfSupporter/Discussion/DiscussionTimerController.swift \
+  Tests/GameSessionSmokeTests.swift -o /tmp/werewolf-session-tests
 /tmp/werewolf-session-tests
 ```
 
@@ -43,10 +47,30 @@ swiftc HyperWerewolfSupporter/Models/GameModels.swift Tests/GameSessionSmokeTest
 
 バックグラウンドではOSがアプリを停止しても、終了予定時刻を保持することで復帰後に正しい残り時間を表示する。アプリの強制終了からの再開、バックグラウンド通知・音声は対象外。
 
+## 議論画面の責務分離
+
+- `GameSession`: 対戦データと登録ルールの唯一の所有者。
+- `DiscussionInteraction.swift`: CO・占い・霊能の操作モードと、吊り／噛みの2段階入力。UIKitに依存しない。
+- `DiscussionPresentation.swift`: 対戦データから座席用表示データ・結果表セルを生成する。UIKitに依存しない。
+- `DiscussionRenderers.swift`: UIKit上で座席と結果表を生成・更新し、座席とUUIDの対応を管理する。
+- `DiscussionTimerController.swift`: 終了予定時刻を元にタイマーを管理し、残り秒数と実行状態を通知する。UIKitに依存しない。
+- `UnderDiscussionViewController`: Storyboardとの接続、画面ライフサイクル、タップ・ドラッグ・ピッカーを各コンポーネントにつなぐ。
+
+SwiftUIへの段階的移行に向け、今回は既存の画面・ルール・データの保存方式を維持したまま分離する。Time Travel (#50) やUI変更は行わない。
+
+### 分離後の回帰確認
+
+- [ ] ビルド・モデルテスト（操作状態、吊り／噛み取消と重複、表示データ、タイマー通知を追加）を実行する。
+- [ ] COを複数登録し、占いドラッグ・霊能タップ・結果訂正後も他の日付・他のCO者の記録が残る。
+- [ ] 吊り／噛みピッカーを両段階でキャンセルする。GJ、重複、1人／2人の死亡を確認する。
+- [ ] 日付を移動しても死亡・結果表示は従来どおり（Time Travelは別Issue）。
+- [ ] 座席の名前・COアイコン・死亡表示と結果表の一致を確認する。
+- [ ] タイマーのスクロール中・バックグラウンド復帰・一時停止・対戦終了後の初期値を確認する。
+
 ## 残課題
 
 - Time Travel（過去日付の盤面再現、#50）。
 - 満員の結果表の動的拡張、COの取消し/訂正、15日より先の対戦。
 - 対戦履歴・途中再開、初期配置画面と議論画面の統合 (#35 の後半)。
 - Xcodeでのビルド、UIの実機回帰確認。モデルのテストも実行環境で確認すること。
-- Swift 4.2設定からの更新、依存ライブラリ・リリース設定の確認は別PRにする。
+- 依存ライブラリ・リリース設定の確認は別PRにする。Swift 5設定は移行済み。
