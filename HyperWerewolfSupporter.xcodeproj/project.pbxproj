@@ -26,6 +26,8 @@
 		D15C05510000000000000017 /* DiscussionTimerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C0551000000000000000D /* DiscussionTimerController.swift */; };
 		A91C15000000000000000004 /* ParticipantRegistrationViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C15000000000000000002 /* ParticipantRegistrationViewModel.swift */; };
 		A91C15000000000000000005 /* ParticipantRegistrationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C15000000000000000003 /* ParticipantRegistrationView.swift */; };
+		A91C16000000000000000004 /* TitleRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C16000000000000000002 /* TitleRoute.swift */; };
+		A91C16000000000000000005 /* TitleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C16000000000000000003 /* TitleView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -62,6 +64,8 @@
 		D15C0551000000000000000D /* DiscussionTimerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionTimerController.swift; sourceTree = "<group>"; };
 		A91C15000000000000000002 /* ParticipantRegistrationViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParticipantRegistrationViewModel.swift; sourceTree = "<group>"; };
 		A91C15000000000000000003 /* ParticipantRegistrationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParticipantRegistrationView.swift; sourceTree = "<group>"; };
+		A91C16000000000000000002 /* TitleRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TitleRoute.swift; sourceTree = "<group>"; };
+		A91C16000000000000000003 /* TitleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TitleView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -106,6 +110,7 @@
 				393F656F3064ECB2002273EF /* Models */,
 				D15C05510000000000000001 /* Discussion */,
 				A91C15000000000000000001 /* ParticipantRegistration */,
+				A91C16000000000000000001 /* Title */,
 				39CCFB3521D252960085151E /* AlertPickerView.swift */,
 				3954099C20E273650067E806 /* AppDelegate.swift */,
 				3954099E20E273650067E806 /* DefaultViewController.swift */,
@@ -148,6 +153,15 @@
 				A91C15000000000000000003 /* ParticipantRegistrationView.swift */,
 			);
 			path = ParticipantRegistration;
+			sourceTree = "<group>";
+		};
+		A91C16000000000000000001 /* Title */ = {
+			isa = PBXGroup;
+			children = (
+				A91C16000000000000000002 /* TitleRoute.swift */,
+				A91C16000000000000000003 /* TitleView.swift */,
+			);
+			path = Title;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -228,6 +242,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				3954099F20E273650067E806 /* DefaultViewController.swift in Sources */,
+				A91C16000000000000000004 /* TitleRoute.swift in Sources */,
+				A91C16000000000000000005 /* TitleView.swift in Sources */,
 				393F656E3063F2A3002273EF /* GameModels.swift in Sources */,
 				39CCFB3621D252960085151E /* AlertPickerView.swift in Sources */,
 				3954099D20E273650067E806 /* AppDelegate.swift in Sources */,

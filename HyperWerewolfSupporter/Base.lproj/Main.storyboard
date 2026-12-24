@@ -15,69 +15,14 @@
                     <view key="view" contentMode="scaleToFill" id="8bC-Xf-vdC">
                         <rect key="frame" x="0.0" y="0.0" width="568" height="320"/>
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
-                        <subviews>
-                            <button opaque="NO" contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" buttonType="system" lineBreakMode="middleTruncation" translatesAutoresizingMaskIntoConstraints="NO" id="6uM-dx-mlc" userLabel="参加者モードを開始">
-                                <rect key="frame" x="174.5" y="161.5" width="219" height="41"/>
-                                <color key="backgroundColor" red="0.85490196078431369" green="0.84705882352941175" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
-                                <constraints>
-                                    <constraint firstAttribute="width" relation="greaterThanOrEqual" constant="150" id="nnj-Lb-Qnw"/>
-                                </constraints>
-                                <fontDescription key="fontDescription" type="system" pointSize="24"/>
-                                <state key="normal" title="参加者モードを開始">
-                                    <color key="titleColor" red="0.99999600649999998" green="1" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
-                                </state>
-                                <userDefinedRuntimeAttributes>
-                                    <userDefinedRuntimeAttribute type="number" keyPath="layer.cornerRadius">
-                                        <integer key="value" value="10"/>
-                                    </userDefinedRuntimeAttribute>
-                                </userDefinedRuntimeAttributes>
-                                <connections>
-                                    <segue destination="fpf-3p-R7f" kind="show" id="EFn-xL-XN5"/>
-                                </connections>
-                            </button>
-                            <button opaque="NO" contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" buttonType="system" lineBreakMode="middleTruncation" translatesAutoresizingMaskIntoConstraints="NO" id="dx0-eJ-PdK" userLabel="参加者を管理">
-                                <rect key="frame" x="209" y="236.5" width="150" height="41"/>
-                                <color key="backgroundColor" red="0.85490196078431369" green="0.84705882352941175" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
-                                <constraints>
-                                    <constraint firstAttribute="width" relation="greaterThanOrEqual" constant="150" id="Ld7-5S-Mld"/>
-                                </constraints>
-                                <fontDescription key="fontDescription" type="system" pointSize="24"/>
-                                <state key="normal" title="参加者を管理">
-                                    <color key="titleColor" red="0.99999600649999998" green="1" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
-                                </state>
-                                <userDefinedRuntimeAttributes>
-                                    <userDefinedRuntimeAttribute type="number" keyPath="layer.cornerRadius">
-                                        <integer key="value" value="10"/>
-                                    </userDefinedRuntimeAttribute>
-                                </userDefinedRuntimeAttributes>
-                                <connections>
-                                    <segue destination="ZYb-fn-hlT" kind="show" id="02I-GO-8gB"/>
-                                </connections>
-                            </button>
-                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" usesAttributedText="YES" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="RnK-3f-HN8">
-                                <rect key="frame" x="151.5" y="92" width="265" height="40"/>
-                                <attributedString key="attributedText">
-                                    <fragment content="人狼アシスタント">
-                                        <attributes>
-                                            <font key="NSFont" size="40" name="851MkPOP"/>
-                                        </attributes>
-                                    </fragment>
-                                </attributedString>
-                                <nil key="highlightedColor"/>
-                            </label>
-                        </subviews>
                         <viewLayoutGuide key="safeArea" id="6Tk-OE-BBY"/>
                         <color key="backgroundColor" red="0.46202266219999999" green="0.83828371759999998" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
-                        <constraints>
-                            <constraint firstItem="6Tk-OE-BBY" firstAttribute="centerY" secondItem="RnK-3f-HN8" secondAttribute="bottom" constant="50" id="VdK-DE-Yv0"/>
-                            <constraint firstItem="6uM-dx-mlc" firstAttribute="centerX" secondItem="6Tk-OE-BBY" secondAttribute="centerX" id="oM3-LR-Nvj"/>
-                            <constraint firstItem="6Tk-OE-BBY" firstAttribute="centerX" secondItem="dx0-eJ-PdK" secondAttribute="centerX" id="pwv-C6-O7Q"/>
-                            <constraint firstItem="6Tk-OE-BBY" firstAttribute="centerY" secondItem="6uM-dx-mlc" secondAttribute="centerY" id="qzN-XZ-Rch"/>
-                            <constraint firstItem="RnK-3f-HN8" firstAttribute="centerX" secondItem="8bC-Xf-vdC" secondAttribute="centerX" id="uaI-6M-ScX"/>
-                            <constraint firstItem="6Tk-OE-BBY" firstAttribute="centerY" secondItem="dx0-eJ-PdK" secondAttribute="centerY" constant="-75" id="vFy-23-kGt"/>
-                        </constraints>
                     </view>
                     <navigationItem key="navigationItem" id="gOx-WW-Acm"/>
+                    <connections>
+                        <segue destination="fpf-3p-R7f" kind="show" identifier="startParticipantMode" id="EFn-xL-XN5"/>
+                        <segue destination="ZYb-fn-hlT" kind="show" identifier="manageParticipants" id="02I-GO-8gB"/>
+                    </connections>
                 </viewController>
                 <placeholder placeholderIdentifier="IBFirstResponder" id="dkx-z0-nzr" sceneMemberID="firstResponder"/>
             </objects>

@@ -3,9 +3,9 @@
 このノートは、HyperWerewolfSupporter のモダナイゼーションを、iOS開発の学習・転職時の振り返りに活かすためのもの。
 用語の辞書ではなく、**何が問題だったか → なぜこの設計にしたか → どのコードに現れているか → どこまで保証できるか**を記録する。
 
-- 初版: 2026-12-24
+- 初版: 2026-12-24 / 更新: 2026-12-24（タイトル画面移行）
 - 対象: `modernization` の [0cca99a](https://github.com/Mirror-Cocoa/WerewolfAssist/commit/0cca99a00a14d1e35578c774a7aa7966f1a3ec7a) と、参加者登録画面の SwiftUI 移行 [91e82a4 / PR #52](https://github.com/Mirror-Cocoa/WerewolfAssist/pull/52)。
-- 現時点の状態: 上記の責務分離は `modernization` に反映済み。PR #52 は初版作成時点で未マージだが、本人による回帰テストはOKとの報告あり。自動テストの実行結果は別途確認する。
+- 現時点の状態: 上記の責務分離とPR #52の参加者登録画面は `modernization`（[68fda2c](https://github.com/Mirror-Cocoa/WerewolfAssist/commit/68fda2c7fc2f0650cd22cfa60252b37e230ccd01)）に反映済み。本人による参加者登録の回帰テストはOKとの報告あり。更新時点ではタイトル画面移行を新しいPRで実施し、実機回帰・自動テストの実行結果は別途確認する。新しい学習内容は [12. タイトル画面のルーティング](#12-タイトル画面のルーティング) を参照。
 - 運用: 今後、新機能・リファクタリングで新しい設計判断やSwiftの概念を使ったら、このノートに追記する。既存の仕様・検証手順は [game-state-migration.md](game-state-migration.md) などの個別ドキュメントも参照する。
 
 ## 1. 最初に押さえたい全体像
@@ -19,12 +19,15 @@
 | ViewModel（参加者登録） | `ParticipantRegistrationViewModel` | 画面からの操作受付、Modelへの委譲、保存と状態通知 |
 | UIKit View / Controller | `UnderDiscussionViewController`, `DiscussionBoardRenderer`, `DiscussionResultRenderer` | Viewの描画、ジェスチャー、Storyboard接続、画面ライフサイクル |
 | SwiftUI View（参加者登録） | `ParticipantRegistrationView`, `ParticipantNameEditor` | 状態に応じた一覧・入力画面の宣言 |
-| UIKitとSwiftUIの接続 | `PersonListViewController` + `UIHostingController` | 既存のUINavigationControllerとSwiftUIの接続 |
+| SwiftUI View（タイトル） | `TitleView` | タイトル・2つの選択肢を描画し、ルート選択を通知 |
+| ルーティング | `TitleRoute` | 遷移の意図とStoryboardの識別子の対応 |
+| UIKitとSwiftUIの接続 | `DefaultViewController` / `PersonListViewController` + `UIHostingController` | 既存のUINavigationControllerとSwiftUIの接続 |
 
 ```mermaid
 flowchart TD
-    Home["タイトル・初期配置（UIKit）"]
-    Home --> Bridge["PersonListViewController<br/>UIHostingController"]
+    Title["TitleView（SwiftUI）"] -->|"TitleRoute"| Router["DefaultViewController（UIKit）"]
+    Router --> Bridge["PersonListViewController<br/>UIHostingController"]
+    Router --> Home["初期配置（UIKit）"]
     Bridge --> View["ParticipantRegistrationView<br/>SwiftUI"]
     View -->|"編集・追加・削除・本人指定"| VM["ParticipantRegistrationViewModel"]
     VM -->|"@Published で状態通知"| View
@@ -341,7 +344,8 @@ iOS 15を最低対応OSとして維持するため、名前入力にはSwiftUI�
 2. SDK対応、タイマー改善、ライトモード固定。
 3. 議論画面の描画・時間計算・入力を分離。
 4. 参加者登録画面をSwiftUI/MVVMへ移行。
-5. 以降、タイトル・初期配置・議論画面と段階的に移行する予定。
+5. タイトル画面をSwiftUIへ移行し、型付きルートで既存のsegueを実行する（本更新の対象）。
+6. 以降、初期配置・議論画面と段階的に移行する予定。
 
 Gitでは作業ブランチ → PR → 動作確認 → modernizationへ取り込む。これにより変更単位を追跡し、原因切り分け・レビュー・必要に応じた差し戻しをしやすくする。
 
@@ -374,7 +378,7 @@ Gitでは作業ブランチ → PR → 動作確認 → modernizationへ取り�
 
 | 次の候補 | 学ぶ概念 | 判断を保留している理由 |
 | --- | --- | --- |
-| タイトル画面のSwiftUI化 | ナビゲーション管理、UIKitとのルーティング | iOS15互換を維持しつつ段階移行する |
+| SwiftUI主導のナビゲーションへの移行 | NavigationStack / Coordinatorの適用判断、ナビゲーション状態 | タイトルは型付きルートを介したUIKit遷移に移行済み（このPR）。iOS15互換と既存画面を保つため、全体のナビゲーション変更は後回しにする |
 | 初期配置画面 | レイアウト、安定したID、選択状態、座標変換 | ゲーム開始条件・座席順を維持する |
 | 議論画面のSwiftUI化 | ViewModel、ジェスチャー、描画、状態更新 | 既存の操作・結果表を回帰確認しながら進める |
 | Time Travel（[#50](https://github.com/Mirror-Cocoa/WerewolfAssist/issues/50)） | 時点整合性、履歴データからの読み取り射影 | 現在、過去日付を選んでも完全な過去盤面にはならない。COに日付がなく、仕様検討が必要 |
@@ -397,3 +401,68 @@ Gitでは作業ブランチ → PR → 動作確認 → modernizationへ取り�
 - 自分の言葉で説明するためのポイント:
 
 ドキュメントとコードを同時に更新することで、後から実装意図を追えるようにする。
+
+
+## 12. タイトル画面のルーティング
+
+更新日: 2026-12-24。タイトル画面のSwiftUI移行PRで追加。既存のタイトル文字、参加者モード開始、参加者管理の機能を維持し、表示のコントラスト・レイアウトを調整した。
+
+関連: [TitleView.swift](../HyperWerewolfSupporter/Title/TitleView.swift)、[TitleRoute.swift](../HyperWerewolfSupporter/Title/TitleRoute.swift)、[DefaultViewController.swift](../HyperWerewolfSupporter/DefaultViewController.swift)、[回帰確認手順](title-swiftui.md)
+
+### Navigation（画面遷移）と Routing（遷移の意図）
+
+`UINavigationController` は画面のスタックを管理する。画面をpushすると先頭に積み、popすると一つ前へ戻る。今回もUIKitがスタックの所有者で、SwiftUIはその内部のViewとして動作する。メニューの「参加者モードを開始」「参加者を管理」から直接UIKitの遷移を実行せず、`TitleRoute` の選択をクロージャで通知する。
+
+```mermaid
+flowchart TD
+    T["TitleView（SwiftUI）"] -->|"onSelect(TitleRoute)"| R["DefaultViewController"]
+    R -->|"performSegue（識別子）"| N["UINavigationController"]
+    N -->|"startParticipantMode"| G["初期配置画面（UIKit）"]
+    N -->|"manageParticipants"| P["参加者管理画面（SwiftUI）"]
+    G -->|"キャンセル / 終了後に戻る"| T
+    P -->|"戻る"| T
+```
+
+```swift
+// TitleRoute.swift
+enum TitleRoute: String, CaseIterable, Hashable {
+    case startGame
+    case manageParticipants
+
+    var segueIdentifier: String {
+        switch self {
+        case .startGame: return "startParticipantMode"
+        case .manageParticipants: return "manageParticipants"
+        }
+    }
+    // 実際の実装には buttonTitle もある。
+}
+```
+
+遷移の選択肢をenumで表すると、ViewがStoryboardの文字列を直接知る必要がない。 `switch` を網羅的に書くことができ、新しいcaseを追加したときに対応漏れを検知しやすい。ただしStoryboard側の識別子は依然として文字列であり、型付きルートだけで接続ミスをコンパイル時に保証できるわけではない。静的なStoryboard照合と実機遷移テストを併用する。
+
+`CaseIterable` は全caseを `allCases` として取得する仕組み。 `ForEach(TitleRoute.allCases, id: \.self)` と組み合わせれば、2つのボタンを一つの宣言で生成できる。Hashableはここでの識別子に必要であり、人物のIDには従来どおりUUIDを用いる。
+
+### Coordinatorパターンと過剰設計の回避
+
+Coordinatorは、画面の生成・遷移・戻り方などを画面の表示ロジックから切り離し、専用のオブジェクトに担当させる設計手法。ナビゲーション経路が増えたり、複数の画面から同じフローを開始したりする場合に有効。
+
+現時点では、タイトルから2つの画面へ遷移するだけなので、UIKitとの橋渡しをする `DefaultViewController` に遷移処理を集約する。専用Coordinatorやタイトル専用ViewModelは追加しない。画面が複雑化して必要になった段階で検討する。
+
+この判断もSRPやKISS（Keep It Simple）/ YAGNI（You Aren't Gonna Need It）の考え方。あらゆる画面にMVVMやCoordinatorを機械的に適用すると、かえってファイル数・依存・学習コストが増える。設計パターンを使うことではなく、問題を解消することが目的。
+
+### コールバック、ビューの合成、適応的レイアウト
+
+- `onSelect: (TitleRoute) -> Void` はSwiftUI側が選択を通知するコールバック。UIKitの具体的な型やsegueの実行をViewから隠す。呼び出し元のクロージャでは `[weak self]` を使う。
+- `VStack` と `ForEach` でコンテンツを合成する。 `ButtonStyle` はボタンの表示・押下フィードバックを一か所で定義し、2つのボタンで使い回す。
+- `GeometryReader` と `ScrollView` で、利用可能な表示領域を基準に中央寄せする。大きな文字サイズや小さな横向き画面では、無理に文字やタップ領域を縮めずスクロールできるようにする。 `Font.custom(..., relativeTo: .largeTitle)` で既存フォントを動的な文字サイズに対応させる意図を示す。
+- 画面の見た目は以前の水色・紫系・既存フォントを継承する。押せる操作はそのまま、文字コントラストとタップ領域を改善する。全体のデザイン刷新・画像追加は別途。
+- `isNavigating` と現在のNavigation Controllerの先頭画面の確認により、遷移中の2重pushを防ぐ。タイトルに復帰する `viewDidAppear` でロックを解除する。これはUIのライフサイクルで範囲を区切ったガードで、すべての画面に共通の並行処理制御ではない。
+
+### 学習ポイント・残課題
+
+- なぜタイトル画面にViewModelを作らなかったか説明できるようにする。
+- SwiftUIが `UINavigationController` に直接依存せず、ルートを通知する仕組みを説明する。
+- ルートの型チェックが防げるバグと、Storyboard実体・UIテストでしか発見できないバグを区別する。
+- 最低iOS15を維持するため、アプリ全体のNavigationStackへの移行は未実施。UIKitとSwiftUIが混在している間は既存のナビゲーションスタックを維持する。
+- 追加したTitleRouteスモークテストはルートと表示名の対応を確認するもの。実際の遷移・連打・終了後の再開始は実機で確認する。
