@@ -3,9 +3,9 @@
 このノートは、HyperWerewolfSupporter のモダナイゼーションを、iOS開発の学習・転職時の振り返りに活かすためのもの。
 用語の辞書ではなく、**何が問題だったか → なぜこの設計にしたか → どのコードに現れているか → どこまで保証できるか**を記録する。
 
-- 初版: 2026-12-24 / 更新: 2026-12-24（初期配置画面移行）
+- 初版: 2026-12-24 / 更新: 2026-12-24（議論画面移行）
 - 対象: `modernization` の [0cca99a](https://github.com/Mirror-Cocoa/WerewolfAssist/commit/0cca99a00a14d1e35578c774a7aa7966f1a3ec7a) と、参加者登録画面の SwiftUI 移行 [91e82a4 / PR #52](https://github.com/Mirror-Cocoa/WerewolfAssist/pull/52)。
-- 現時点の状態: 上記の責務分離、参加者登録（PR #52）とタイトル（[805bb75 / PR #54](https://github.com/Mirror-Cocoa/WerewolfAssist/pull/54)）のSwiftUI化は `modernization` に反映済み。参加者登録の回帰テストは本人からOKとの報告あり。今回は初期配置画面のSwiftUI/MVVM移行を新しいPRで実施し、自動テスト・実機回帰の実行結果は別途確認する。新しい学習内容は [13. 初期配置と派生状態](#13-初期配置と派生状態) を参照。
+- 現時点の状態: 参加者登録（PR #52）、タイトル（PR #54）、初期配置（PR #55 / 212b680）は `modernization` に反映済み。初期配置の実機動作確認は本人からOKとの報告あり。今回は議論画面のSwiftUI/MVVM移行を新しいPRで実施する。自動テスト・実機回帰は別途確認。今回の設計は [14. 議論画面の宣言的描画とジェスチャー](#14-議論画面の宣言的描画とジェスチャー) を参照。
 - 運用: 今後、新機能・リファクタリングで新しい設計判断やSwiftの概念を使ったら、このノートに追記する。既存の仕様・検証手順は [game-state-migration.md](game-state-migration.md) などの個別ドキュメントも参照する。
 
 ## 1. 最初に押さえたい全体像
@@ -18,7 +18,9 @@
 | Presentation / Input | `DiscussionPresentation`, `DiscussionRoleInput`, `DiscussionDayInput` | 表示用データの生成、ユーザー操作の解釈、複数段階の入力 |
 | ViewModel（参加者登録） | `ParticipantRegistrationViewModel` | 画面からの操作受付、Modelへの委譲、保存と状態通知 |
 | ViewModel（初期配置） | `PlayerSetupViewModel` / `PlayerSetupState` | 人数・名簿・選択順・GameSession生成、派生状態の公開 |
-| UIKit View / Controller | `UnderDiscussionViewController`, `DiscussionBoardRenderer`, `DiscussionResultRenderer` | Viewの描画、ジェスチャー、Storyboard接続、画面ライフサイクル |
+| ViewModel（議論） | `DiscussionViewModel` | 操作を既存のルールへ委譲、表示スナップショット・タイマー・入力途中状態を公開 |
+| SwiftUI View（議論） | `DiscussionView`, `DiscussionBoardView`, `DiscussionResultTableView` | 座席・結果表・操作ボタン・ピッカーの描画、ジェスチャー |
+| UIKit View / Controller | `UnderDiscussionViewController` | Storyboard接続、Sceneライフサイクル、終了遷移 |
 | SwiftUI View（参加者登録） | `ParticipantRegistrationView`, `ParticipantNameEditor` | 状態に応じた一覧・入力画面の宣言 |
 | SwiftUI View（タイトル） | `TitleView` | タイトル・2つの選択肢を描画し、ルート選択を通知 |
 | SwiftUI View（初期配置） | `PlayerSetupView` / `PlayerSetupBoard` | 名簿・人数表示・座席の宣言的描画、選択操作の通知 |
@@ -41,16 +43,19 @@ flowchart TD
     Registry --> Defaults["UserDefaults"]
     SetupVM -->|"GameSessionを生成"| Session
     SetupBridge -->|"生成した参照を渡す"| Discussion["UnderDiscussionViewController"]
-    Discussion --> Input["DiscussionRoleInput / DiscussionDayInput"]
+    Discussion --> DiscussionView["DiscussionView（SwiftUI）"]
+    DiscussionView -->|"操作"| DiscussionVM["DiscussionViewModel"]
+    DiscussionVM -->|"@Published"| DiscussionView
+    DiscussionVM --> Input["DiscussionRoleInput / DiscussionDayInput"]
     Input --> Session["GameSession"]
     Registry -->|"参加者のスナップショット"| Session
     Session --> Presentation["DiscussionPresentation"]
-    Presentation --> Renderer["UIKit Renderers"]
-    Discussion --> Timer["DiscussionTimerController"]
+    Presentation --> DiscussionVM
+    DiscussionVM --> Timer["DiscussionTimerController"]
     Timer --> Countdown["DiscussionCountdown"]
 ```
 
-ここでいうレイヤーは実際の責務を説明する区分であり、プロジェクト全体が厳密なClean ArchitectureやDDDを採用済みという意味ではない。議論画面はまだUIKitのControllerを中心とする構成で、参加者登録画面からMVVMを導入している。
+ここでいうレイヤーは実際の責務を説明する区分であり、プロジェクト全体が厳密なClean ArchitectureやDDDを採用済みという意味ではない。主要画面のコンテンツはSwiftUIへ段階移行し、既存のUIKitナビゲーションを維持する構成。
 
 ## 2. MVC・MVVM・責務分離
 
@@ -174,12 +179,13 @@ flowchart TD
 `DiscussionPresentation(session:)` は `GameSession` から座席と結果表の描画に必要な情報だけを組み立てる。描画側が「どの占い師の結果をどの行に出すか」を計算しなくてよい。
 
 ```swift
-// UnderDiscussionViewController.swift の処理を抜粋
-let presentation = DiscussionPresentation(session: session)
-resultRenderer.render(cells: presentation.resultCells)
+// DiscussionViewModel.swift の処理を抜粋
+private func refreshPresentation() {
+    presentation = DiscussionPresentation(session: session)
+}
 ```
 
-PresentationはModelから生成したスナップショットであって、別の正本ではない。表示情報はViewへ渡すDTOに似ているが、用途はUI向けの射影。専用のViewModelではなく、状態を持たない表示データを組み立てる型として採用した。
+PresentationはModelから生成したスナップショットであって、別の正本ではない。表示情報はViewへ渡すDTOに似ているが、用途はUI向けの射影。ViewModelとは別に、状態を持たない表示データを組み立てる型として採用した。
 
 省略名はこの段階で生成し、名簿の元データは変更しない。SQLのSELECTで必要な列・計算結果を射影するイメージに近い。
 
@@ -199,7 +205,7 @@ let remaining = max(0, deadline.timeIntervalSince(now))
 
 - `DiscussionCountdown`: 時間の計算・開始・一時停止・停止。
 - `DiscussionTimerController`: 表示更新を通知、Timerの管理。
-- UIKit側: 残り秒数を表示して、Sceneのバックグラウンド移行・復帰を通知する。
+- UIKit側: Sceneのバックグラウンド移行・復帰を通知する。SwiftUIはViewModelが公開する残り秒数を表示する。
 - `RunLoop.main.add(timer, forMode: .common)`: 通常モードだけでなくスクロール等で使うモードでも表示更新しやすくする。
 
 **バックグラウンドでTimerが必ず動き続ける設計ではない。** OSがプロセスを停止しても終了予定時刻を保持し、復帰したときに正しい残り時間を計算する。強制終了後のタイマー復元や期限到達時の通知・音は未実装。現在はwall clockの `Date` を使うため、端末時刻変更で影響を受けうる。厳密な経過時間にはmonotonic clock等も検討余地がある。
@@ -352,8 +358,9 @@ iOS 15を最低対応OSとして維持するため、名前入力にはSwiftUI�
 3. 議論画面の描画・時間計算・入力を分離。
 4. 参加者登録画面をSwiftUI/MVVMへ移行。
 5. タイトル画面をSwiftUIへ移行し、型付きルートで既存のsegueを実行する。
-6. 初期配置をSwiftUI/MVVMへ移行し、選択状態から座席と開始可否を導出する（本更新の対象）。
-7. 以降、議論画面とナビゲーション全体を段階的に移行する予定。
+6. 初期配置をSwiftUI/MVVMへ移行し、選択状態から座席と開始可否を導出する。
+7. 議論画面をSwiftUI/MVVMへ移行し、既存の入力・描画用データ・タイマー処理を再利用する（本更新の対象）。
+8. ナビゲーション全体の移行は後続の候補。
 
 Gitでは作業ブランチ → PR → 動作確認 → modernizationへ取り込む。これにより変更単位を追跡し、原因切り分け・レビュー・必要に応じた差し戻しをしやすくする。
 
@@ -387,7 +394,6 @@ Gitでは作業ブランチ → PR → 動作確認 → modernizationへ取り�
 | 次の候補 | 学ぶ概念 | 判断を保留している理由 |
 | --- | --- | --- |
 | SwiftUI主導のナビゲーションへの移行 | NavigationStack / Coordinatorの適用判断、ナビゲーション状態 | タイトルは型付きルートを介したUIKit遷移に移行済み（このPR）。iOS15互換と既存画面を保つため、全体のナビゲーション変更は後回しにする |
-| 議論画面のSwiftUI化 | ViewModel、ジェスチャー、描画、状態更新 | 既存の操作・結果表を回帰確認しながら進める |
 | Time Travel（[#50](https://github.com/Mirror-Cocoa/WerewolfAssist/issues/50)） | 時点整合性、履歴データからの読み取り射影 | 現在、過去日付を選んでも完全な過去盤面にはならない。COに日付がなく、仕様検討が必要 |
 | テスト基盤 | XCTest / Swift Testing / UIテスト / CI | 現状のスモークテストを保ち、段階導入する |
 | Swift 6言語モード | Sendable、Actor isolation、Strict Concurrency | 現在のSwift 5言語モードを維持。まとめて変更しない |
@@ -557,3 +563,54 @@ stateSubscription = viewModel.$state.sink { [weak self] state in
 - `@Published` の通知時点と発行された新しい値の利用を説明する。
 - `ForEach` で座席にはスロット番号、人物にはUUIDを使う違いを説明する。
 - 4人〜16人の座席形状と境界を確認する単体テストと、端末上のレイアウトやsegueを確認する実機テストは別であることを説明する。
+
+
+## 14. 議論画面の宣言的描画とジェスチャー
+
+更新日: 2026-12-24。議論画面移行PR。既存のゲームルール、4〜16人の配置、15日分の結果表、日付操作とタイマーを変更せずにUIを置き換える。
+
+関連: [DiscussionViewModel.swift](../HyperWerewolfSupporter/Discussion/DiscussionViewModel.swift)、[DiscussionView.swift](../HyperWerewolfSupporter/Discussion/DiscussionView.swift)、[DiscussionRenderers.swift](../HyperWerewolfSupporter/Discussion/DiscussionRenderers.swift)、[DiscussionViewLayout.swift](../HyperWerewolfSupporter/Discussion/DiscussionViewLayout.swift)、[確認手順](discussion-swiftui.md)
+
+### ViewModelは新しいゲームエンジンではない
+
+`DiscussionViewModel` は `GameSession` を唯一の対戦データとして参照し、`DiscussionRoleInput` / `DiscussionDayInput` / `DiscussionTimerController` に処理を委譲する。既存のルールをViewModelへコピーしない。表示スナップショットは操作が成功した場合に再生成し、Viewは `@ObservedObject` で監視する。
+
+```mermaid
+flowchart LR
+    View["SwiftUI View"] -->|"タップ・ドロップ・確定"| VM["DiscussionViewModel"]
+    VM --> Input["既存の入力ルール"]
+    Input --> Session["GameSession"]
+    Session --> Projection["DiscussionPresentation"]
+    Projection --> VM
+    VM -->|"@Published"| View
+```
+
+入力規則と画面を分離済みだったからこそ、UIKitからSwiftUIへUIを置き換えても、`GameModels.swift` を変更せずに済んだ。これは依存を小さくすることの実例。ControllerはUIHostingController、Sceneの通知と終了遷移に限定する。
+
+### Gestureと座標系、ヒットテスト
+
+`DragGesture` と `TapGesture` は `exclusively(before:)` で排他的に認識する。ドラッグ中の表示は `@GestureState` で保持し、中断や終了時に自動で初期値へ戻す。CO・霊能結果はタップ、占い結果はCO済みの本人から対象へのドラッグ。リリース位置が有効な座席であり、既存ルールを通過した場合だけ記録する。
+
+座標を `coordinateSpace(name: "discussionBoard")` に統一すると、ドラッグ中の指の位置と座席CGRectを同じ基準で比較できる。 `DiscussionBoardLayout.playerID(at:)` が位置をUUIDに変換する。画面の座標計算とルールを結合しない。
+
+### Projectionと結合セル、Equatable
+
+`DiscussionGridProjection` は結果表のスナップショットを、列番号・結合幅（span）・表示文字列からなる行へ変換する。日付行と吊り行は2列結合。結果表は `ScrollView` で縦横にスクロールする。UIと独立した値なので31論理列などを個別に確認できる。 `Equatable` と `.equatable()` により、タイマーだけが更新された場合に結果表のデータが同じなら不要なView更新を抑えられる。性能向上の程度は実測していない。
+
+### 一時的な入力状態とシート
+
+吊り・噛みの2段階は1つのシートとして表示する。入力途中のPicker選択はViewの `@State`、次の段階・候補一覧はViewModel、吊りの仮選択と確定ルールは既存の `DiscussionDayInput` が担当。 `.id(picker.selectingKilled)` によって段階切り替え時にPickerの選択状態をリセットする。キャンセルや無効な選択の場合は既存ルールに従い、対戦データを変更しない。
+
+### 実装上の判断と未確認事項
+
+- iOS15互換を維持し、メニュー式PickerとNavigationViewを使用。見た目は従来のホイール式と異なる。
+- 色と省略名の方針は維持、文字・操作状態のコントラストを調整。タイマー・日付のUIはSF SymbolsとSwiftUIのStepperを使用。
+- Time Travel（#50）、ゲーム履歴保存、ナビゲーション全体の移行は対象外。過去日付を選んでも現時点の盤面を表示する既存仕様を維持。
+- 自動テスト・Xcodeビルド・実機のドラッグ操作および小型端末のUIはMacで確認する。特にVoiceOverでのドラッグ操作、文字サイズ、広い結果表の操作性は別途検証が必要。
+
+### 面接用の復習
+
+- UIKitの描画を捨てても既存のModelやInputを使い続けられた理由は？
+- `@State` / `@GestureState` / `@Published` をどう使い分けた？
+- 画面の座標変換とゲームの永続的な人物IDをどう切り分けた？
+- なぜ吊り対象の選択時点でゲーム状態を変更しない？

@@ -1,0 +1,130 @@
+import Foundation
+import Combine
+
+struct DiscussionTimerDisplay: Equatable {
+    let seconds: Int
+    let isRunning: Bool
+
+    var text: String {
+        String(format: "%02d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
+struct DiscussionDayPickerPresentation {
+    let selectingKilled: Bool
+    let choices: [String]
+    var title: String { selectingKilled ? "噛まれた人を選択" : "吊られた人を選択" }
+    var componentCount: Int { selectingKilled ? 2 : 1 }
+}
+
+// UIKit / SwiftUI に依存しない画面状態と操作の窓口。
+// 対戦データの正本は既存 GameSession、ルールは既存 Input に委譲する。
+@MainActor
+final class DiscussionViewModel: ObservableObject {
+    private let session: GameSession
+    private let timerController: DiscussionTimerController
+    private var dayInput = DiscussionDayInput()
+
+    @Published private(set) var presentation: DiscussionPresentation
+    @Published private(set) var roleInput = DiscussionRoleInput()
+    @Published private(set) var currentDay: Int
+    @Published private(set) var dayPicker: DiscussionDayPickerPresentation? = nil
+    @Published private(set) var timer = DiscussionTimerDisplay(seconds: 240, isRunning: false)
+
+    init(session: GameSession, now: @escaping () -> Date = { Date() }) {
+        self.session = session
+        presentation = DiscussionPresentation(session: session)
+        currentDay = session.state.currentDay
+        timerController = DiscussionTimerController(now: now)
+        timerController.onUpdate = { [weak self] seconds, running in
+            guard let self = self else { return }
+            let display = DiscussionTimerDisplay(seconds: seconds, isRunning: running)
+            if self.timer != display { self.timer = display }
+        }
+        timerController.refresh()
+    }
+
+    func name(of id: UUID) -> String { session.name(of: id) }
+
+    var resultsEnabled: Bool { roleInput.resultsEnabled(in: session) }
+
+    func selectRole(_ role: Role) {
+        guard dayPicker == nil, role != .none else { return }
+        roleInput.selectRole(role)
+    }
+
+    func selectAction(_ action: DiscussionAction) {
+        guard dayPicker == nil, roleInput.role != .none,
+              action == .co || (resultsEnabled && roleInput.resultActions.contains(action)) else { return }
+        roleInput.selectAction(action)
+    }
+
+    @discardableResult
+    func tapSeat(_ id: UUID) -> DiscussionRoleInput.TapOutcome {
+        guard dayPicker == nil else { return .ignored }
+        let outcome = roleInput.tap(playerID: id, in: session)
+        if outcome == .updated { refreshPresentation() }
+        return outcome
+    }
+
+    func canDrag(from id: UUID) -> Bool {
+        dayPicker == nil && roleInput.canStartFortune(from: id, in: session)
+    }
+
+    @discardableResult
+    func dropFortune(from: UUID, to: UUID) -> Bool {
+        guard canDrag(from: from),
+              roleInput.recordFortune(from: from, to: to, in: session) else { return false }
+        refreshPresentation()
+        return true
+    }
+
+    func requestDay(_ day: Int) {
+        guard dayPicker == nil else { return }
+        switch dayInput.request(day: day, in: session) {
+        case .selected: currentDay = session.state.currentDay
+        case .showPicker: publishDayPicker()
+        case .ignored: break
+        }
+    }
+
+    func finishDayPicker(_ rows: [Int]) {
+        guard let picker = dayPicker, rows.count == picker.componentCount else { return }
+        switch dayInput.finish(selection: rows, in: session) {
+        case .showKilledPicker: publishDayPicker()
+        case .advanced:
+            refreshPresentation()
+            currentDay = session.state.currentDay
+            dayPicker = nil
+        case .cancelled: dayPicker = nil
+        }
+    }
+
+    func cancelDayPicker() {
+        dayInput.cancel()
+        dayPicker = nil
+    }
+
+    private func publishDayPicker() {
+        dayPicker = DiscussionDayPickerPresentation(
+            selectingKilled: dayInput.selectingKilled,
+            choices: dayInput.choices.map { dayInput.title(for: $0, in: session) }
+        )
+    }
+
+    private func refreshPresentation() {
+        presentation = DiscussionPresentation(session: session)
+    }
+
+    func toggleTimer() { timerController.toggle() }
+    func stopTimer() { timerController.stop() }
+    func setRemainingSeconds(_ seconds: Int) { timerController.setRemainingSeconds(seconds) }
+    func resumeDisplayUpdates() { timerController.resumeDisplayUpdates() }
+    func suspendDisplayUpdates() { timerController.suspendDisplayUpdates() }
+
+    func endGame() {
+        timerController.stop()
+        timerController.suspendDisplayUpdates()
+        cancelDayPicker()
+    }
+}
