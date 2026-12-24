@@ -24,6 +24,8 @@
 		D15C05510000000000000015 /* DiscussionInteraction.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C0551000000000000000B /* DiscussionInteraction.swift */; };
 		D15C05510000000000000016 /* DiscussionRenderers.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C0551000000000000000C /* DiscussionRenderers.swift */; };
 		D15C05510000000000000017 /* DiscussionTimerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C0551000000000000000D /* DiscussionTimerController.swift */; };
+		A91C15000000000000000004 /* ParticipantRegistrationViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C15000000000000000002 /* ParticipantRegistrationViewModel.swift */; };
+		A91C15000000000000000005 /* ParticipantRegistrationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C15000000000000000003 /* ParticipantRegistrationView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -58,6 +60,8 @@
 		D15C0551000000000000000B /* DiscussionInteraction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionInteraction.swift; sourceTree = "<group>"; };
 		D15C0551000000000000000C /* DiscussionRenderers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionRenderers.swift; sourceTree = "<group>"; };
 		D15C0551000000000000000D /* DiscussionTimerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionTimerController.swift; sourceTree = "<group>"; };
+		A91C15000000000000000002 /* ParticipantRegistrationViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParticipantRegistrationViewModel.swift; sourceTree = "<group>"; };
+		A91C15000000000000000003 /* ParticipantRegistrationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParticipantRegistrationView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -101,6 +105,7 @@
 			children = (
 				393F656F3064ECB2002273EF /* Models */,
 				D15C05510000000000000001 /* Discussion */,
+				A91C15000000000000000001 /* ParticipantRegistration */,
 				39CCFB3521D252960085151E /* AlertPickerView.swift */,
 				3954099C20E273650067E806 /* AppDelegate.swift */,
 				3954099E20E273650067E806 /* DefaultViewController.swift */,
@@ -134,6 +139,15 @@
 				D15C0551000000000000000D /* DiscussionTimerController.swift */,
 			);
 			path = Discussion;
+			sourceTree = "<group>";
+		};
+		A91C15000000000000000001 /* ParticipantRegistration */ = {
+			isa = PBXGroup;
+			children = (
+				A91C15000000000000000002 /* ParticipantRegistrationViewModel.swift */,
+				A91C15000000000000000003 /* ParticipantRegistrationView.swift */,
+			);
+			path = ParticipantRegistration;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -225,6 +239,8 @@
 				395409B420E692E70067E806 /* InitialisePlayerPositionViewController.swift in Sources */,
 				39673548217F5FDE00D05D81 /* TableDrawUtil.swift in Sources */,
 				395409B620E6944B0067E806 /* PersonListViewController.swift in Sources */,
+				A91C15000000000000000004 /* ParticipantRegistrationViewModel.swift in Sources */,
+				A91C15000000000000000005 /* ParticipantRegistrationView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
