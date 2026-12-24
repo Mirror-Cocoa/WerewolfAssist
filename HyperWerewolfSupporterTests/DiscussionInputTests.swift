@@ -1,0 +1,109 @@
+import XCTest
+import Foundation
+@testable import HyperWerewolfSupporter
+
+final class DiscussionInputTests: XCTestCase {
+    func testRoleInputValidatesActionsAndProjectsResults() throws {
+        let session = try TestFixtures.session(names: ["AliceLong", "Bob", "Carol", "David", "Eve", "Frank"])
+        let ids = session.state.players.map { $0.id }
+        let a = ids[0], b = ids[1], c = ids[2], d = ids[3], e = ids[4], f = ids[5]
+        var input = DiscussionRoleInput()
+        XCTAssertEqual(input.tap(playerID: a, in: session), .ignored)
+        input.selectRole(.fortune)
+        XCTAssertEqual(input.resultActions, [.white, .black, .melt])
+        XCTAssertFalse(input.resultsEnabled(in: session))
+        for id in [a, b, e] { XCTAssertEqual(input.tap(playerID: id, in: session), .updated) }
+        XCTAssertEqual(input.tap(playerID: f, in: session), .resultLimit)
+        XCTAssertTrue(input.resultsEnabled(in: session))
+        input.selectAction(.white)
+        XCTAssertTrue(input.canStartFortune(from: a, in: session))
+        XCTAssertFalse(input.canStartFortune(from: c, in: session))
+        XCTAssertFalse(input.recordFortune(from: a, to: a, in: session))
+        XCTAssertFalse(input.recordFortune(from: c, to: a, in: session))
+        XCTAssertTrue(input.recordFortune(from: a, to: c, in: session))
+        input.selectAction(.black)
+        XCTAssertTrue(input.recordFortune(from: b, to: c, in: session))
+        input.selectRole(.spirit)
+        XCTAssertEqual(input.tap(playerID: d, in: session), .updated)
+        input.selectAction(.white)
+        XCTAssertEqual(input.tap(playerID: d, in: session), .ignored)
+        input.selectAction(.melt)
+        XCTAssertEqual(input.action, .white)
+        XCTAssertTrue(session.advanceDay(hanged: c, killed: [f]))
+        XCTAssertEqual(input.tap(playerID: d, in: session), .updated)
+        input.selectRole(.hunter)
+        XCTAssertEqual(input.tap(playerID: f, in: session), .updated)
+        let presentation = DiscussionPresentation(session: session)
+        XCTAssertEqual(presentation.seats.map { $0.id }, ids)
+        XCTAssertEqual(presentation.seats.first?.name, "Ali…")
+        let carol = try XCTUnwrap(presentation.seats.first(where: { $0.id == c }))
+        XCTAssertEqual(carol.deathCause, .hang)
+        XCTAssertTrue(carol.resultSummary.contains("A○"))
+        XCTAssertTrue(carol.resultSummary.contains("B●"))
+        XCTAssertTrue(carol.resultSummary.contains("D○"))
+        let cells = presentation.resultCells
+        for cell in [
+            DiscussionResultCell(row: 2, column: 0, text: "Ali…"),
+            .init(row: 2, column: 1, text: "Car…"),
+            .init(row: 2, column: 2, text: "白"),
+            .init(row: 3, column: 2, text: "黒"),
+            .init(row: 6, column: 4, text: "白"),
+            .init(row: 9, column: 1, text: "Car…"),
+            .init(row: 10, column: 1, text: "Fra…")
+        ] { XCTAssertTrue(cells.contains(cell), "Missing result cell: \(cell)") }
+        // Time Travel 未実装の現在仕様: 過去日を選んでも盤面・結果表は最新状態を保持。
+        XCTAssertTrue(session.selectDay(1))
+        let past = DiscussionPresentation(session: session)
+        XCTAssertEqual(past.seats.first(where: { $0.id == c })?.deathCause, .hang)
+        XCTAssertEqual(past.resultCells, cells)
+    }
+
+    func testDayInputCancellationDuplicateAndGJConflictAreAtomic() throws {
+        let session = try TestFixtures.session()
+        let ids = session.state.players.map { $0.id }
+        var days = DiscussionDayInput()
+        XCTAssertEqual(days.request(day: 2, in: session), .showPicker)
+        XCTAssertEqual(days.componentCount, 1)
+        XCTAssertEqual(days.finish(selection: nil, in: session), .cancelled)
+        XCTAssertEqual(session.state.currentDay, 1)
+
+        for mode in 0..<3 {
+            XCTAssertEqual(days.request(day: 2, in: session), .showPicker)
+            let hang = try XCTUnwrap(days.choices.firstIndex(of: .player(ids[2])))
+            XCTAssertEqual(days.finish(selection: [hang], in: session), .showKilledPicker)
+            XCTAssertEqual(days.componentCount, 2)
+            XCTAssertFalse(days.choices.contains(.player(ids[2])))
+            XCTAssertEqual(session.player(id: ids[2])?.isAlive, true)
+            let victim = try XCTUnwrap(days.choices.firstIndex(of: .player(ids[5])))
+            let gj = try XCTUnwrap(days.choices.firstIndex(of: .noDeath))
+            let selection: [Int]? = mode == 0 ? nil : mode == 1 ? [victim, victim] : [gj, victim]
+            XCTAssertEqual(days.finish(selection: selection, in: session), .cancelled)
+            XCTAssertEqual(session.state.currentDay, 1)
+            XCTAssertTrue(session.state.players.allSatisfy { $0.isAlive })
+            XCTAssertTrue(days.choices.isEmpty)
+        }
+    }
+
+    func testDayInputAdvancesWithGJOneVictimAndTwoVictims() throws {
+        // 1人噛み（第2欄なし）は別の独立した対戦でも検証。
+        for victims in [[], [5], [4, 5]] as [[Int]] {
+            let session = try TestFixtures.session()
+            let ids = session.state.players.map { $0.id }
+            var days = DiscussionDayInput()
+            XCTAssertEqual(days.request(day: 2, in: session), .showPicker)
+            let hang = try XCTUnwrap(days.choices.firstIndex(of: .player(ids[2])))
+            XCTAssertEqual(days.finish(selection: [hang], in: session), .showKilledPicker)
+            let gj = try XCTUnwrap(days.choices.firstIndex(of: .noDeath))
+            var rows = try victims.map { try XCTUnwrap(days.choices.firstIndex(of: .player(ids[$0]))) }
+            while rows.count < 2 { rows.append(gj) }
+            XCTAssertEqual(days.finish(selection: rows, in: session), .advanced)
+            XCTAssertEqual(session.state.currentDay, 2)
+            XCTAssertEqual(session.player(id: ids[2])?.death?.cause, .hang)
+            for index in [4, 5] {
+                XCTAssertEqual(session.player(id: ids[index])?.isAlive, !victims.contains(index))
+            }
+            XCTAssertTrue(days.choices.isEmpty)
+            XCTAssertEqual(days.request(day: 1, in: session), .selected)
+        }
+    }
+}

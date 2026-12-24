@@ -33,7 +33,27 @@
 		A91C16000000000000000005 /* TitleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C16000000000000000003 /* TitleView.swift */; };
 		A91C17000000000000000004 /* PlayerSetupViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C17000000000000000002 /* PlayerSetupViewModel.swift */; };
 		A91C17000000000000000005 /* PlayerSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C17000000000000000003 /* PlayerSetupView.swift */; };
+		A91C180000000000000000C8 /* TestFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C18000000000000000064 /* TestFixtures.swift */; };
+		A91C180000000000000000C9 /* PlayerRegistryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C18000000000000000065 /* PlayerRegistryTests.swift */; };
+		A91C180000000000000000CA /* GameSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C18000000000000000066 /* GameSessionTests.swift */; };
+		A91C180000000000000000CB /* DiscussionTimerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C18000000000000000067 /* DiscussionTimerTests.swift */; };
+		A91C180000000000000000CC /* ParticipantRegistrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C18000000000000000068 /* ParticipantRegistrationTests.swift */; };
+		A91C180000000000000000CD /* PlayerSetupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C18000000000000000069 /* PlayerSetupTests.swift */; };
+		A91C180000000000000000CE /* TitleRouteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C1800000000000000006A /* TitleRouteTests.swift */; };
+		A91C180000000000000000CF /* DiscussionInputTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C1800000000000000006B /* DiscussionInputTests.swift */; };
+		A91C180000000000000000D0 /* DiscussionViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C1800000000000000006C /* DiscussionViewModelTests.swift */; };
+		A91C180000000000000000D1 /* BoardLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C1800000000000000006D /* BoardLayoutTests.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A91C18000000000000000008 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 3954099120E273650067E806 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3954099820E273650067E806;
+			remoteInfo = HyperWerewolfSupporter;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
 		394CB48321FDE7BC0076D5B3 /* CopyFiles */ = {
@@ -76,10 +96,28 @@
 		A91C16000000000000000003 /* TitleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TitleView.swift; sourceTree = "<group>"; };
 		A91C17000000000000000002 /* PlayerSetupViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerSetupViewModel.swift; sourceTree = "<group>"; };
 		A91C17000000000000000003 /* PlayerSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerSetupView.swift; sourceTree = "<group>"; };
+		A91C18000000000000000003 /* HyperWerewolfSupporterTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HyperWerewolfSupporterTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A91C18000000000000000064 /* TestFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestFixtures.swift; sourceTree = "<group>"; };
+		A91C18000000000000000065 /* PlayerRegistryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerRegistryTests.swift; sourceTree = "<group>"; };
+		A91C18000000000000000066 /* GameSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSessionTests.swift; sourceTree = "<group>"; };
+		A91C18000000000000000067 /* DiscussionTimerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionTimerTests.swift; sourceTree = "<group>"; };
+		A91C18000000000000000068 /* ParticipantRegistrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParticipantRegistrationTests.swift; sourceTree = "<group>"; };
+		A91C18000000000000000069 /* PlayerSetupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerSetupTests.swift; sourceTree = "<group>"; };
+		A91C1800000000000000006A /* TitleRouteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TitleRouteTests.swift; sourceTree = "<group>"; };
+		A91C1800000000000000006B /* DiscussionInputTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionInputTests.swift; sourceTree = "<group>"; };
+		A91C1800000000000000006C /* DiscussionViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionViewModelTests.swift; sourceTree = "<group>"; };
+		A91C1800000000000000006D /* BoardLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardLayoutTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		3954099620E273650067E806 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A91C18000000000000000005 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -101,6 +139,7 @@
 			isa = PBXGroup;
 			children = (
 				3954099B20E273650067E806 /* HyperWerewolfSupporter */,
+				A91C18000000000000000002 /* HyperWerewolfSupporterTests */,
 				395409B020E2766B0067E806 /* Resources */,
 				3954099A20E273650067E806 /* Products */,
 			);
@@ -110,6 +149,7 @@
 			isa = PBXGroup;
 			children = (
 				3954099920E273650067E806 /* HyperWerewolfSupporter.app */,
+				A91C18000000000000000003 /* HyperWerewolfSupporterTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -187,6 +227,23 @@
 			path = PlayerSetup;
 			sourceTree = "<group>";
 		};
+		A91C18000000000000000002 /* HyperWerewolfSupporterTests */ = {
+			isa = PBXGroup;
+			children = (
+				A91C18000000000000000064 /* TestFixtures.swift */,
+				A91C18000000000000000065 /* PlayerRegistryTests.swift */,
+				A91C18000000000000000066 /* GameSessionTests.swift */,
+				A91C18000000000000000067 /* DiscussionTimerTests.swift */,
+				A91C18000000000000000068 /* ParticipantRegistrationTests.swift */,
+				A91C18000000000000000069 /* PlayerSetupTests.swift */,
+				A91C1800000000000000006A /* TitleRouteTests.swift */,
+				A91C1800000000000000006B /* DiscussionInputTests.swift */,
+				A91C1800000000000000006C /* DiscussionViewModelTests.swift */,
+				A91C1800000000000000006D /* BoardLayoutTests.swift */,
+			);
+			path = HyperWerewolfSupporterTests;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -208,6 +265,24 @@
 			productReference = 3954099920E273650067E806 /* HyperWerewolfSupporter.app */;
 			productType = "com.apple.product-type.application";
 		};
+		A91C18000000000000000001 /* HyperWerewolfSupporterTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A91C18000000000000000009 /* Build configuration list for PBXNativeTarget "HyperWerewolfSupporterTests" */;
+			buildPhases = (
+				A91C18000000000000000004 /* Sources */,
+				A91C18000000000000000005 /* Frameworks */,
+				A91C18000000000000000006 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A91C18000000000000000007 /* PBXTargetDependency */,
+			);
+			name = HyperWerewolfSupporterTests;
+			productName = HyperWerewolfSupporterTests;
+			productReference = A91C18000000000000000003 /* HyperWerewolfSupporterTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -219,6 +294,11 @@
 				LastUpgradeCheck = 2730;
 				ORGANIZATIONNAME = mycompany;
 				TargetAttributes = {
+					A91C18000000000000000001 = {
+						CreatedOnToolsVersion = 27.3;
+						ProvisioningStyle = Automatic;
+						TestTargetID = 3954099820E273650067E806;
+					};
 					3954099820E273650067E806 = {
 						CreatedOnToolsVersion = 9.2;
 						LastSwiftMigration = 1010;
@@ -240,6 +320,7 @@
 			projectRoot = "";
 			targets = (
 				3954099820E273650067E806 /* HyperWerewolfSupporter */,
+				A91C18000000000000000001 /* HyperWerewolfSupporterTests */,
 			);
 		};
 /* End PBXProject section */
@@ -254,6 +335,13 @@
 				395409A220E273650067E806 /* Main.storyboard in Resources */,
 				3967354A2184197500D05D81 /* sozai_cman_jp_20181027123932.gif in Resources */,
 				39335B1521FCC10200268CB4 /* 851MkPOP_001.ttf in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A91C18000000000000000006 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -288,7 +376,32 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A91C18000000000000000004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A91C180000000000000000C8 /* TestFixtures.swift in Sources */,
+				A91C180000000000000000C9 /* PlayerRegistryTests.swift in Sources */,
+				A91C180000000000000000CA /* GameSessionTests.swift in Sources */,
+				A91C180000000000000000CB /* DiscussionTimerTests.swift in Sources */,
+				A91C180000000000000000CC /* ParticipantRegistrationTests.swift in Sources */,
+				A91C180000000000000000CD /* PlayerSetupTests.swift in Sources */,
+				A91C180000000000000000CE /* TitleRouteTests.swift in Sources */,
+				A91C180000000000000000CF /* DiscussionInputTests.swift in Sources */,
+				A91C180000000000000000D0 /* DiscussionViewModelTests.swift in Sources */,
+				A91C180000000000000000D1 /* BoardLayoutTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A91C18000000000000000007 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 3954099820E273650067E806 /* HyperWerewolfSupporter */;
+			targetProxy = A91C18000000000000000008 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
 		395409A020E273650067E806 /* Main.storyboard */ = {
@@ -464,6 +577,48 @@
 			};
 			name = Release;
 		};
+		A91C1800000000000000000A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = YJ8UKHNRL9;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.mycompany.HyperWerewolfSupporterTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HyperWerewolfSupporter.app/HyperWerewolfSupporter";
+			};
+			name = Debug;
+		};
+		A91C1800000000000000000B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = YJ8UKHNRL9;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.mycompany.HyperWerewolfSupporterTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HyperWerewolfSupporter.app/HyperWerewolfSupporter";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -481,6 +636,15 @@
 			buildConfigurations = (
 				395409AC20E273650067E806 /* Debug */,
 				395409AD20E273650067E806 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A91C18000000000000000009 /* Build configuration list for PBXNativeTarget "HyperWerewolfSupporterTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A91C1800000000000000000A /* Debug */,
+				A91C1800000000000000000B /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

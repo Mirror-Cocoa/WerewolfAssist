@@ -3,9 +3,9 @@
 このノートは、HyperWerewolfSupporter のモダナイゼーションを、iOS開発の学習・転職時の振り返りに活かすためのもの。
 用語の辞書ではなく、**何が問題だったか → なぜこの設計にしたか → どのコードに現れているか → どこまで保証できるか**を記録する。
 
-- 初版: 2026-12-24 / 更新: 2026-12-24（議論画面移行）
+- 初版: 2026-12-24 / 更新: 2026-12-24（XCTest導入）
 - 対象: `modernization` の [0cca99a](https://github.com/Mirror-Cocoa/WerewolfAssist/commit/0cca99a00a14d1e35578c774a7aa7966f1a3ec7a) と、参加者登録画面の SwiftUI 移行 [91e82a4 / PR #52](https://github.com/Mirror-Cocoa/WerewolfAssist/pull/52)。
-- 現時点の状態: 参加者登録（PR #52）、タイトル（PR #54）、初期配置（PR #55 / 212b680）は `modernization` に反映済み。初期配置の実機動作確認は本人からOKとの報告あり。今回は議論画面のSwiftUI/MVVM移行を新しいPRで実施する。自動テスト・実機回帰は別途確認。今回の設計は [14. 議論画面の宣言的描画とジェスチャー](#14-議論画面の宣言的描画とジェスチャー) を参照。
+- 現時点の状態: 主要4画面（参加者登録、タイトル、初期配置、議論）のSwiftUI化は `modernization` に反映済み（議論画面: PR #56 / fa70b4e）。本人から回帰テストOKの報告あり。今回は既存スモークテストの内容をXCTestで整理したユニットテストターゲットを新設する。Macでのテスト実行は別途確認。 [15. XCTestと自動テスト基盤](#15-xctestと自動テスト基盤) を参照。
 - 運用: 今後、新機能・リファクタリングで新しい設計判断やSwiftの概念を使ったら、このノートに追記する。既存の仕様・検証手順は [game-state-migration.md](game-state-migration.md) などの個別ドキュメントも参照する。
 
 ## 1. 最初に押さえたい全体像
@@ -342,11 +342,11 @@ iOS 15を最低対応OSとして維持するため、名前入力にはSwiftUI�
 | ViewModel | 名簿の追加・更新・削除、本人指定、状態通知、入力拒否、保存 | `Tests/ParticipantRegistrationSmokeTests.swift`（PR #52） |
 | UI / 実機回帰 | 画面遷移、ジェスチャー、端末サイズ、キーボード、再起動 | 個別ドキュメントのチェックリスト |
 
-既存テストは `@main` 付きの実行ファイルとpreconditionを使ったスモークテスト。XCTest / Swift Testing / XCUITestやCIを全面導入したわけではない。将来は標準テストターゲットから⌘Uで実行できるようにするとよい。
+従来は `@main` 付きの実行ファイルとpreconditionを使ったスモークテストだった。今回は `HyperWerewolfSupporterTests` ターゲットに33個のXCTestメソッドを追加し、共有SchemeのTest Actionから⌘Uで実行できる構成にした。従来のスモークテストは独立したCLIチェックとして残す。XCUITest、Swift Testing、CIは未導入であり、実行環境側の動作確認も必要。
 
 モデルの依存をUIKitから切り離すことで、画面を操作しなくてもルールを検証できる。一方、実機のUI操作・レイアウト・ライフサイクルはコンパイルやモデルテストだけでは保証できない。両方が必要。
 
-具体的なテストコマンド: [game-state-migration.md](game-state-migration.md)、[参加者登録の確認手順（PR #52時点）](https://github.com/Mirror-Cocoa/WerewolfAssist/blob/91e82a4ea9c45e0368c1d43269749339d24df76a/docs/participant-registration-swiftui.md)。Xcodeがない環境の静的検証をビルドや自動テストの成功と混同しない。
+標準テスト: [XCTestの実行手順](xctest.md)。旧スモークテストのコマンド: [game-state-migration.md](game-state-migration.md)、[参加者登録の確認手順（PR #52時点）](https://github.com/Mirror-Cocoa/WerewolfAssist/blob/91e82a4ea9c45e0368c1d43269749339d24df76a/docs/participant-registration-swiftui.md)。Xcodeがない環境の静的検証をビルドや自動テストの成功と混同しない。
 
 ### 段階的移行（Incremental Migration）
 
@@ -395,7 +395,7 @@ Gitでは作業ブランチ → PR → 動作確認 → modernizationへ取り�
 | --- | --- | --- |
 | SwiftUI主導のナビゲーションへの移行 | NavigationStack / Coordinatorの適用判断、ナビゲーション状態 | タイトルは型付きルートを介したUIKit遷移に移行済み（このPR）。iOS15互換と既存画面を保つため、全体のナビゲーション変更は後回しにする |
 | Time Travel（[#50](https://github.com/Mirror-Cocoa/WerewolfAssist/issues/50)） | 時点整合性、履歴データからの読み取り射影 | 現在、過去日付を選んでも完全な過去盤面にはならない。COに日付がなく、仕様検討が必要 |
-| テスト基盤 | XCTest / Swift Testing / UIテスト / CI | 現状のスモークテストを保ち、段階導入する |
+| テスト基盤の拡張 | XCUITest / CI / テストカバレッジ | XCTestのユニットテストは追加済み。UI操作の自動検証やCIは別途導入する |
 | Swift 6言語モード | Sendable、Actor isolation、Strict Concurrency | 現在のSwift 5言語モードを維持。まとめて変更しない |
 | 対戦履歴・保存方式 | 永続化、DB、スキーマの移行 | 現在の仕様は対戦中のみメモリ |
 
@@ -614,3 +614,61 @@ flowchart LR
 - `@State` / `@GestureState` / `@Published` をどう使い分けた？
 - 画面の座標変換とゲームの永続的な人物IDをどう切り分けた？
 - なぜ吊り対象の選択時点でゲーム状態を変更しない？
+
+
+## 15. XCTestと自動テスト基盤
+
+更新日: 2026-12-24。XCTest導入PR。関連: [テスト実行・構成](xctest.md)、[HyperWerewolfSupporterTests](../HyperWerewolfSupporterTests)。
+
+### スモークテストとユニットテスト
+
+スモークテストの名前は、電子機器に通電して煙が出ないか確かめる試験に由来するとされる。ソフトウェアでは、ビルドや変更のあとに主要機能が致命的に壊れていないかを素早く調べるテスト。ユニットテストは、モデルやメソッドなど小さな単位の振る舞いを検証する。両者は排他的な分類ではない。
+
+以前は `swiftc` で `Tests/…SmokeTests.swift` とアプリの一部を実行ファイルへまとめ、`precondition` で確認していた。失敗するとプロセスが停止するため、どのシナリオが失敗したのか分かるよう、XCTestの独立したテストメソッドを用意した。
+
+| JUnitとの対応（概念） | XCTest |
+| --- | --- |
+| テストクラス | XCTestCaseを継承 |
+| テストメソッド | `test` から始まるメソッド（今回の形式） |
+| assertEquals | XCTAssertEqual |
+| assertTrue / assertFalse | XCTAssertTrue / XCTAssertFalse |
+| assertNull / assertNotNull | XCTAssertNil / XCTAssertNotNil |
+| BeforeEach / AfterEach | setUp / tearDown（今回はfixtureとdeferを主に使用） |
+| テストランナーと失敗レポート | Xcode Test Navigator / xcodebuild test |
+
+### テストターゲットとテスト対象の分離
+
+アプリをテスト対象として別の `HyperWerewolfSupporterTests.xctest` バンドルを作る。共有SchemeのDebug Test Actionでテストを実行する。アプリ本体へのテストファイルの追加は行わず、Test Targetはテスト時にビルドするよう指定する。アプリの `ENABLE_TESTABILITY` と `@testable import HyperWerewolfSupporter` によって内部（internal）型へアクセスするため、テストのためにModelをpublicに変更する必要がない。
+
+アプリをホストにする方式のため、シミュレータ上でアプリが起動することはある。ただしUIをタップして操作するXCUITestではなく、テストコードからModel/ViewModelのメソッドを直接呼ぶ。端末のUIやジェスチャーの検証は引き続き人間による回帰テストが必要。
+
+### Given / When / Then と独立したfixture
+
+```swift
+func testNameValidationAndStableIdentity() throws {
+    // Given: テスト専用の名簿を用意
+    var registry = try TestFixtures.registry(names: ["A", "B"])
+    let first = try XCTUnwrap(registry.players.first).id
+    // When: 名前を変更
+    XCTAssertTrue(registry.rename(id: first, name: " 自分 "))
+    // Then: UUIDを維持したまま名前が変わる
+    XCTAssertEqual(registry.player(id: first)?.name, "自分")
+}
+```
+
+実際には追加条件も検証する。Arrange / Act / Assert（準備・実行・検証）とも呼ばれる。fixtureはテスト用の前提データを作る仕組み。各テストが別のGameSessionやUserDefaultsのsuiteを持つので、実行順に依存しにくい。 `XCTUnwrap` は期待したOptionalがnilなら現在のテストを失敗させ、強制アンラップによるクラッシュを避ける。
+
+タイマーには以前から注入可能な `now` を使い、時間を進めるために実際に30秒待たなくてよい。名簿保存には `UUID` で名前を作った専用UserDefaultsを渡し、`defer` で削除する。 `@MainActor` のViewModelへは非同期テスト内の `MainActor.run` でアクセスする。この形はアプリ側がメインアクターに隔離しているという契約を守るためで、処理をわざとバックグラウンド化する目的ではない。
+
+### カバレッジの意味と残課題
+
+33個のテストメソッドの追加は、コードカバレッジ100%やすべてのバグを発見できることを意味しない。結果表の射影やドロップ座標の判定はテスト対象だが、実際のSwiftUIジェスチャー、レイアウト、Scene復帰は別途実機で確認する。旧CLIスモークテストは削除せず、両者は当面共存する。将来、CI・XCUITestを導入した段階で共通する検証を整理する。
+
+このPRでXcodeのプロジェクトとSchemeを静的に確認したが、Swift/Xcodeがない実装環境ではビルドとXCTestの実行は未確認。テストの実行結果はMacで確認してから記録する。
+
+### 復習
+
+- JUnitとXCTestの対応を説明できるか。
+- なぜ実際の名簿保存先ではなく独立したsuiteを使うか。
+- 現在時刻を注入するとどんなテストが安定するか。
+- XCTestでルールが通っても、実際の画面でドラッグできる保証にはならない理由は？
