@@ -259,3 +259,65 @@ final class GameSession {
         return true
     }
 }
+
+// 画面の狭い箇所だけに使う省略名。名簿・ピッカー・モデルには元の名前を保持する。
+enum PlayerNameDisplay {
+    static func compact(_ name: String) -> String {
+        let maximumCharacters = 4
+        guard name.count > maximumCharacters else { return name }
+        return String(name.prefix(maximumCharacters - 1)) + "…"
+    }
+}
+
+// タイマーの通知回数に依存せず、終了予定時刻で残り時間を求める。
+// Date を引数にして、バックグラウンド相当の時間経過もテスト可能にする。
+struct DiscussionCountdown {
+    static let maximumSeconds = 600
+    private var remainingWhenPaused: TimeInterval
+    private var deadline: Date?
+
+    init(seconds: Int = 240) {
+        remainingWhenPaused = TimeInterval(min(max(0, seconds), Self.maximumSeconds))
+    }
+
+    var isRunning: Bool { deadline != nil }
+
+    private func remainingTime(at now: Date) -> TimeInterval {
+        guard let deadline = deadline else { return remainingWhenPaused }
+        return min(TimeInterval(Self.maximumSeconds), max(0, deadline.timeIntervalSince(now)))
+    }
+
+    func remainingSeconds(at now: Date) -> Int {
+        return Int(ceil(remainingTime(at: now)))
+    }
+
+    mutating func start(at now: Date) {
+        guard !isRunning, remainingWhenPaused > 0 else { return }
+        deadline = now.addingTimeInterval(remainingWhenPaused)
+    }
+
+    mutating func pause(at now: Date) {
+        remainingWhenPaused = remainingTime(at: now)
+        deadline = nil
+    }
+
+    mutating func stop() {
+        remainingWhenPaused = 0
+        deadline = nil
+    }
+
+    mutating func expireIfNeeded(at now: Date) {
+        if isRunning && remainingTime(at: now) == 0 {
+            stop()
+        }
+    }
+
+    // ステッパーの変更は、動作中なら新しい残り時間から続行する。
+    mutating func setRemainingSeconds(_ seconds: Int, at now: Date) {
+        expireIfNeeded(at: now)
+        let wasRunning = isRunning
+        remainingWhenPaused = TimeInterval(min(max(0, seconds), Self.maximumSeconds))
+        deadline = wasRunning && remainingWhenPaused > 0
+            ? now.addingTimeInterval(remainingWhenPaused) : nil
+    }
+}

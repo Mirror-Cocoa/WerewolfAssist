@@ -40,7 +40,7 @@ class UnderDiscussionViewController: UIViewController, AlertPickerViewDelegate, 
     private var descSubLabelArray: [UILabel] = []
 
     private var timer: Timer?
-    private var timerGoing = false
+    private var countdown = DiscussionCountdown()
     private enum DiscussionAction {
         case co, white, black, melt, none
     }
@@ -70,8 +70,12 @@ class UnderDiscussionViewController: UIViewController, AlertPickerViewDelegate, 
         super.viewDidLoad()
         navigationItem.hidesBackButton = true
         endButton.isEnabled = true
-        timerStepper.value = 240
-        timeDisplay()
+        timerStepper.maximumValue = Double(DiscussionCountdown.maximumSeconds)
+        refreshTimer()
+        NotificationCenter.default.addObserver(self, selector: #selector(sceneDidActivate(_:)),
+                                               name: UIScene.didActivateNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(sceneDidEnterBackground(_:)),
+                                               name: UIScene.didEnterBackgroundNotification, object: nil)
         createResultTable()
 
         calendarStepper.maximumValue = Double(GameSession.maxDay)
@@ -107,7 +111,7 @@ class UnderDiscussionViewController: UIViewController, AlertPickerViewDelegate, 
             table.backgroundColor = UIColor(red: 230/255, green: 1, blue: 230/255, alpha: 0.9)
             table.layer.borderColor = UIColor.black.cgColor
             table.layer.borderWidth = 1
-            let label = makeLabel(text: player.name, frame: table.bounds)
+            let label = makeLabel(text: PlayerNameDisplay.compact(player.name), frame: table.bounds)
             table.addSubview(label)
             table.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tableTapped(sender:))))
             table.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(handlePan(gesture:))))
@@ -163,57 +167,90 @@ class UnderDiscussionViewController: UIViewController, AlertPickerViewDelegate, 
     }
 
     // MARK: - タイマーと対戦終了
-    private func timeDisplay() {
-        let seconds = Int(timerStepper.value)
-        timerLabel.text = String(format: "%02d:%02d", seconds / 60, seconds % 60)
-    }
+    // Timer はUI更新専用。OSにプロセスを一時停止されても、復帰時に経過時間を反映する。
+    private func refreshTimer(at now: Date = Date()) {
+        countdown.expireIfNeeded(at: now)
+        let seconds = countdown.remainingSeconds(at: now)
+        if timerStepper.value != Double(seconds) {
+            timerStepper.value = Double(seconds)
+        }
+        let text = String(format: "%02d:%02d", seconds / 60, seconds % 60)
+        if timerLabel.text != text { timerLabel.text = text }
 
-    @IBAction func tapStart(_ sender: Any) {
-        if timerGoing {
-            pauseTimer()
-        } else if timerStepper.value > 0 {
-            timerGoing = true
+        if countdown.isRunning {
+            guard timer == nil else { return }
             timeStartButton.setImage(UIImage(named: "time_pause"), for: .normal)
-            timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-                self?.tick()
+            let newTimer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
+                self?.refreshTimer()
             }
+            timer = newTimer
+            // スクロールやステッパー操作中もUI更新を継続する。
+            RunLoop.main.add(newTimer, forMode: .common)
+        } else {
+            invalidateDisplayTimer()
+            timeStartButton.setImage(UIImage(named: "time_start"), for: .normal)
         }
     }
 
-    private func tick() {
-        timerStepper.value = max(0, timerStepper.value - 1)
-        timeDisplay()
-        if timerStepper.value == 0 { pauseTimer() }
-    }
-
-    private func pauseTimer() {
+    private func invalidateDisplayTimer() {
         timer?.invalidate()
         timer = nil
-        timerGoing = false
-        timeStartButton.setImage(UIImage(named: "time_start"), for: .normal)
+    }
+
+    @IBAction func tapStart(_ sender: Any) {
+        let now = Date()
+        countdown.expireIfNeeded(at: now)
+        if countdown.isRunning {
+            countdown.pause(at: now)
+        } else {
+            countdown.start(at: now)
+        }
+        refreshTimer(at: now)
     }
 
     @IBAction func tapStop(_ sender: Any) {
-        pauseTimer()
-        timerStepper.value = 0
-        timeDisplay()
+        countdown.stop()
+        refreshTimer()
     }
 
     @IBAction func onStepperChange(_ sender: Any) {
-        if timerStepper.value == 0 { pauseTimer() }
-        timeDisplay()
+        let now = Date()
+        countdown.setRemainingSeconds(Int(timerStepper.value), at: now)
+        refreshTimer(at: now)
+    }
+
+    @objc private func sceneDidEnterBackground(_ notification: Notification) {
+        guard let scene = notification.object as? UIWindowScene,
+              viewIfLoaded?.window?.windowScene === scene else { return }
+        // 終了予定時刻は保持したまま、非表示中の描画処理だけ止める。
+        invalidateDisplayTimer()
+    }
+
+    @objc private func sceneDidActivate(_ notification: Notification) {
+        guard let scene = notification.object as? UIWindowScene,
+              viewIfLoaded?.window?.windowScene === scene else { return }
+        refreshTimer()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        refreshTimer()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        pauseTimer()
+        invalidateDisplayTimer()
         resetDrag()
     }
 
-    deinit { timer?.invalidate() }
+    deinit {
+        timer?.invalidate()
+        NotificationCenter.default.removeObserver(self)
+    }
 
     @IBAction func endGame(_ sender: Any) {
-        pauseTimer()
+        countdown.stop()
+        invalidateDisplayTimer()
         pickerView?.delegate = nil
         pickerView?.dataSource = nil
         pickerView?.removeFromSuperview()
@@ -399,33 +436,33 @@ class UnderDiscussionViewController: UIViewController, AlertPickerViewDelegate, 
 
         for (index, id) in session.claimants(for: .fortune).enumerated() {
             let row = fortuneRow + index + 1
-            setResult(row: row, column: 0, text: session.name(of: id))
+            setResult(row: row, column: 0, text: PlayerNameDisplay.compact(session.name(of: id)))
             for result in state.fortuneResults.filter({ $0.from == id }) {
                 let column = result.day * 2 - 1
-                setResult(row: row, column: column, text: session.name(of: result.to))
+                setResult(row: row, column: column, text: PlayerNameDisplay.compact(session.name(of: result.to)))
                 setResult(row: row, column: column + 1, text: fortuneText(result.result))
             }
         }
         for (index, id) in session.claimants(for: .spirit).enumerated() {
             let row = spiritRow + index + 1
-            setResult(row: row, column: 0, text: session.name(of: id))
+            setResult(row: row, column: 0, text: PlayerNameDisplay.compact(session.name(of: id)))
             for result in state.spiritResults.filter({ $0.from == id }) {
                 let column = result.day * 2 - 1
-                setResult(row: row, column: column, text: session.name(of: result.to))
+                setResult(row: row, column: column, text: PlayerNameDisplay.compact(session.name(of: result.to)))
                 setResult(row: row, column: column + 1, text: result.result == .white ? "白" : "黒")
             }
         }
         for player in state.players {
             if let death = player.death, death.cause == .hang {
-                setResult(row: hangRow, column: death.day * 2 - 1, text: player.name)
+                setResult(row: hangRow, column: death.day * 2 - 1, text: PlayerNameDisplay.compact(player.name))
             }
         }
         if session.latestDay > 1 {
             for day in 2...session.latestDay {
                 let victims = state.players.filter { $0.death?.day == day && $0.death?.cause == .killed }
                 let column = day * 2 - 3
-                setResult(row: killedRow, column: column, text: victims.first?.name ?? "-")
-                setResult(row: killedRow, column: column + 1, text: victims.dropFirst().first?.name ?? "-")
+                setResult(row: killedRow, column: column, text: victims.first.map { PlayerNameDisplay.compact($0.name) } ?? "-")
+                setResult(row: killedRow, column: column + 1, text: victims.dropFirst().first.map { PlayerNameDisplay.compact($0.name) } ?? "-")
             }
         }
     }

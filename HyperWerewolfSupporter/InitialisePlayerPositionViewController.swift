@@ -42,7 +42,7 @@ class InitialisePlayerPositionViewController: UIViewController, UITableViewDeleg
             squareTablePositionSet()
             for (index, label) in memberLabelList.enumerated() {
                 label.text = selectedPlayerIDs.indices.contains(index)
-                    ? registry.player(id: selectedPlayerIDs[index])?.name : ""
+                    ? registry.player(id: selectedPlayerIDs[index]).map { PlayerNameDisplay.compact($0.name) } : ""
             }
             nextButton.isEnabled = session == nil && selectedPlayerIDs.count == personNum
         }
@@ -97,7 +97,7 @@ class InitialisePlayerPositionViewController: UIViewController, UITableViewDeleg
     private func refreshSelection() {
         for (index, label) in memberLabelList.enumerated() {
             label.text = selectedPlayerIDs.indices.contains(index)
-                ? registry.player(id: selectedPlayerIDs[index])?.name : ""
+                ? registry.player(id: selectedPlayerIDs[index]).map { PlayerNameDisplay.compact($0.name) } : ""
         }
         nextButton.isEnabled = session == nil && didChooseCount && selectedPlayerIDs.count == personNum
         memberList.reloadData()
@@ -147,7 +147,7 @@ class InitialisePlayerPositionViewController: UIViewController, UITableViewDeleg
             self.innerTableList.append(innerTable)
             
             if cnt == 0 {
-                memberLabelList[cnt].text = selectedPlayerIDs.first.flatMap { registry.player(id: $0)?.name } ?? ""
+                memberLabelList[cnt].text = selectedPlayerIDs.first.flatMap { registry.player(id: $0) }.map { PlayerNameDisplay.compact($0.name) } ?? ""
             } else {
                 memberLabelList[cnt].text = ""
             }

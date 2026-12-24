@@ -6,6 +6,8 @@ import Foundation
 @main
 struct GameSessionSmokeTests {
     static func main() {
+        testCountdown()
+        testCompactNames()
         let suite = "WerewolfSessionTests." + UUID().uuidString
         guard let defaults = UserDefaults(suiteName: suite) else { fatalError("test defaults") }
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -118,5 +120,60 @@ struct GameSessionSmokeTests {
         precondition(defaults.array(forKey: "person") != nil)
 
         print("GameSession smoke tests passed")
+    }
+
+    private static func testCountdown() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        func time(_ offset: TimeInterval) -> Date { start.addingTimeInterval(offset) }
+        var timer = DiscussionCountdown(seconds: 240)
+        precondition(timer.remainingSeconds(at: start) == 240)
+        precondition(!timer.isRunning)
+        timer.start(at: start)
+        precondition(timer.isRunning)
+        // Timer の通知が一切なくても30秒経過を反映。
+        precondition(timer.remainingSeconds(at: time(30)) == 210)
+        timer.start(at: time(50)) // 重複開始で終了予定時刻を延長しない
+        precondition(timer.remainingSeconds(at: time(50)) == 190)
+        timer.pause(at: time(100.25))
+        precondition(!timer.isRunning)
+        precondition(timer.remainingSeconds(at: time(180)) == 140)
+        timer.start(at: time(200))
+        precondition(timer.remainingSeconds(at: time(339)) == 1)
+        timer.pause(at: time(339))
+        precondition(timer.remainingSeconds(at: time(500)) == 1)
+        timer.start(at: time(500))
+        timer.expireIfNeeded(at: time(500.5))
+        precondition(timer.isRunning && timer.remainingSeconds(at: time(500.5)) == 1)
+        timer.expireIfNeeded(at: time(501))
+        precondition(!timer.isRunning && timer.remainingSeconds(at: time(501)) == 0)
+        timer.start(at: time(502)) // 0秒では開始しない
+        precondition(!timer.isRunning)
+
+        timer.setRemainingSeconds(60, at: time(503))
+        precondition(!timer.isRunning)
+        timer.start(at: time(504))
+        timer.setRemainingSeconds(90, at: time(514))
+        precondition(timer.isRunning && timer.remainingSeconds(at: time(544)) == 60)
+        timer.setRemainingSeconds(0, at: time(550))
+        precondition(!timer.isRunning && timer.remainingSeconds(at: time(551)) == 0)
+
+        timer.setRemainingSeconds(999, at: time(552))
+        precondition(timer.remainingSeconds(at: time(553)) == 600)
+        timer.start(at: time(554))
+        timer.stop()
+        precondition(!timer.isRunning && timer.remainingSeconds(at: time(555)) == 0)
+
+        // バックグラウンドで期限切れになった場合も復帰時に0秒で停止する。
+        timer.setRemainingSeconds(30, at: time(556))
+        timer.start(at: time(556))
+        timer.expireIfNeeded(at: time(600))
+        precondition(!timer.isRunning && timer.remainingSeconds(at: time(600)) == 0)
+    }
+
+    private static func testCompactNames() {
+        precondition(PlayerNameDisplay.compact("田中") == "田中")
+        precondition(PlayerNameDisplay.compact("あいうえ") == "あいうえ")
+        precondition(PlayerNameDisplay.compact("あいうえお") == "あいう…")
+        precondition(PlayerNameDisplay.compact("👨‍👩‍👧‍👦あいうえ") == "👨‍👩‍👧‍👦あい…")
     }
 }
