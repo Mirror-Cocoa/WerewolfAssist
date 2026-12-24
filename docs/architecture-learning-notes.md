@@ -3,9 +3,9 @@
 このノートは、HyperWerewolfSupporter のモダナイゼーションを、iOS開発の学習・転職時の振り返りに活かすためのもの。
 用語の辞書ではなく、**何が問題だったか → なぜこの設計にしたか → どのコードに現れているか → どこまで保証できるか**を記録する。
 
-- 初版: 2026-12-24 / 更新: 2026-12-24（タイトル画面移行）
+- 初版: 2026-12-24 / 更新: 2026-12-24（初期配置画面移行）
 - 対象: `modernization` の [0cca99a](https://github.com/Mirror-Cocoa/WerewolfAssist/commit/0cca99a00a14d1e35578c774a7aa7966f1a3ec7a) と、参加者登録画面の SwiftUI 移行 [91e82a4 / PR #52](https://github.com/Mirror-Cocoa/WerewolfAssist/pull/52)。
-- 現時点の状態: 上記の責務分離とPR #52の参加者登録画面は `modernization`（[68fda2c](https://github.com/Mirror-Cocoa/WerewolfAssist/commit/68fda2c7fc2f0650cd22cfa60252b37e230ccd01)）に反映済み。本人による参加者登録の回帰テストはOKとの報告あり。更新時点ではタイトル画面移行を新しいPRで実施し、実機回帰・自動テストの実行結果は別途確認する。新しい学習内容は [12. タイトル画面のルーティング](#12-タイトル画面のルーティング) を参照。
+- 現時点の状態: 上記の責務分離、参加者登録（PR #52）とタイトル（[805bb75 / PR #54](https://github.com/Mirror-Cocoa/WerewolfAssist/pull/54)）のSwiftUI化は `modernization` に反映済み。参加者登録の回帰テストは本人からOKとの報告あり。今回は初期配置画面のSwiftUI/MVVM移行を新しいPRで実施し、自動テスト・実機回帰の実行結果は別途確認する。新しい学習内容は [13. 初期配置と派生状態](#13-初期配置と派生状態) を参照。
 - 運用: 今後、新機能・リファクタリングで新しい設計判断やSwiftの概念を使ったら、このノートに追記する。既存の仕様・検証手順は [game-state-migration.md](game-state-migration.md) などの個別ドキュメントも参照する。
 
 ## 1. 最初に押さえたい全体像
@@ -17,23 +17,30 @@
 | Model / Domain | `PlayerRegistry`, `GameSession`, `GameState`, `DiscussionCountdown` | 名簿・永続化・対戦の状態・ルール・時間計算 |
 | Presentation / Input | `DiscussionPresentation`, `DiscussionRoleInput`, `DiscussionDayInput` | 表示用データの生成、ユーザー操作の解釈、複数段階の入力 |
 | ViewModel（参加者登録） | `ParticipantRegistrationViewModel` | 画面からの操作受付、Modelへの委譲、保存と状態通知 |
+| ViewModel（初期配置） | `PlayerSetupViewModel` / `PlayerSetupState` | 人数・名簿・選択順・GameSession生成、派生状態の公開 |
 | UIKit View / Controller | `UnderDiscussionViewController`, `DiscussionBoardRenderer`, `DiscussionResultRenderer` | Viewの描画、ジェスチャー、Storyboard接続、画面ライフサイクル |
 | SwiftUI View（参加者登録） | `ParticipantRegistrationView`, `ParticipantNameEditor` | 状態に応じた一覧・入力画面の宣言 |
 | SwiftUI View（タイトル） | `TitleView` | タイトル・2つの選択肢を描画し、ルート選択を通知 |
+| SwiftUI View（初期配置） | `PlayerSetupView` / `PlayerSetupBoard` | 名簿・人数表示・座席の宣言的描画、選択操作の通知 |
 | ルーティング | `TitleRoute` | 遷移の意図とStoryboardの識別子の対応 |
-| UIKitとSwiftUIの接続 | `DefaultViewController` / `PersonListViewController` + `UIHostingController` | 既存のUINavigationControllerとSwiftUIの接続 |
+| UIKitとSwiftUIの接続 | `DefaultViewController` / `PersonListViewController` / `InitialisePlayerPositionViewController` + `UIHostingController` | 既存のUINavigationControllerとSwiftUIの接続 |
 
 ```mermaid
 flowchart TD
     Title["TitleView（SwiftUI）"] -->|"TitleRoute"| Router["DefaultViewController（UIKit）"]
     Router --> Bridge["PersonListViewController<br/>UIHostingController"]
-    Router --> Home["初期配置（UIKit）"]
+    Router --> SetupBridge["InitialisePlayerPositionViewController（UIKit）"]
+    SetupBridge --> SetupView["PlayerSetupView（SwiftUI）"]
+    SetupView -->|"選択操作"| SetupVM["PlayerSetupViewModel"]
+    SetupVM -->|"@Published state"| SetupView
+    SetupVM --> Registry
     Bridge --> View["ParticipantRegistrationView<br/>SwiftUI"]
     View -->|"編集・追加・削除・本人指定"| VM["ParticipantRegistrationViewModel"]
     VM -->|"@Published で状態通知"| View
     VM --> Registry["PlayerRegistry"]
     Registry --> Defaults["UserDefaults"]
-    Home -->|"GameSessionを生成・参照を渡す"| Discussion["UnderDiscussionViewController"]
+    SetupVM -->|"GameSessionを生成"| Session
+    SetupBridge -->|"生成した参照を渡す"| Discussion["UnderDiscussionViewController"]
     Discussion --> Input["DiscussionRoleInput / DiscussionDayInput"]
     Input --> Session["GameSession"]
     Registry -->|"参加者のスナップショット"| Session
@@ -344,8 +351,9 @@ iOS 15を最低対応OSとして維持するため、名前入力にはSwiftUI�
 2. SDK対応、タイマー改善、ライトモード固定。
 3. 議論画面の描画・時間計算・入力を分離。
 4. 参加者登録画面をSwiftUI/MVVMへ移行。
-5. タイトル画面をSwiftUIへ移行し、型付きルートで既存のsegueを実行する（本更新の対象）。
-6. 以降、初期配置・議論画面と段階的に移行する予定。
+5. タイトル画面をSwiftUIへ移行し、型付きルートで既存のsegueを実行する。
+6. 初期配置をSwiftUI/MVVMへ移行し、選択状態から座席と開始可否を導出する（本更新の対象）。
+7. 以降、議論画面とナビゲーション全体を段階的に移行する予定。
 
 Gitでは作業ブランチ → PR → 動作確認 → modernizationへ取り込む。これにより変更単位を追跡し、原因切り分け・レビュー・必要に応じた差し戻しをしやすくする。
 
@@ -379,7 +387,6 @@ Gitでは作業ブランチ → PR → 動作確認 → modernizationへ取り�
 | 次の候補 | 学ぶ概念 | 判断を保留している理由 |
 | --- | --- | --- |
 | SwiftUI主導のナビゲーションへの移行 | NavigationStack / Coordinatorの適用判断、ナビゲーション状態 | タイトルは型付きルートを介したUIKit遷移に移行済み（このPR）。iOS15互換と既存画面を保つため、全体のナビゲーション変更は後回しにする |
-| 初期配置画面 | レイアウト、安定したID、選択状態、座標変換 | ゲーム開始条件・座席順を維持する |
 | 議論画面のSwiftUI化 | ViewModel、ジェスチャー、描画、状態更新 | 既存の操作・結果表を回帰確認しながら進める |
 | Time Travel（[#50](https://github.com/Mirror-Cocoa/WerewolfAssist/issues/50)） | 時点整合性、履歴データからの読み取り射影 | 現在、過去日付を選んでも完全な過去盤面にはならない。COに日付がなく、仕様検討が必要 |
 | テスト基盤 | XCTest / Swift Testing / UIテスト / CI | 現状のスモークテストを保ち、段階導入する |
@@ -466,3 +473,87 @@ Coordinatorは、画面の生成・遷移・戻り方などを画面の表示ロ
 - ルートの型チェックが防げるバグと、Storyboard実体・UIテストでしか発見できないバグを区別する。
 - 最低iOS15を維持するため、アプリ全体のNavigationStackへの移行は未実施。UIKitとSwiftUIが混在している間は既存のナビゲーションスタックを維持する。
 - 追加したTitleRouteスモークテストはルートと表示名の対応を確認するもの。実際の遷移・連打・終了後の再開始は実機で確認する。
+
+
+## 13. 初期配置と派生状態
+
+更新日: 2026-12-24。初期配置画面のSwiftUI/MVVM移行PRで追加。
+
+関連: [PlayerSetupViewModel.swift](../HyperWerewolfSupporter/PlayerSetup/PlayerSetupViewModel.swift)、[PlayerSetupView.swift](../HyperWerewolfSupporter/PlayerSetup/PlayerSetupView.swift)、[InitialisePlayerPositionViewController.swift](../HyperWerewolfSupporter/InitialisePlayerPositionViewController.swift)、[TableDrawUtil.swift](../HyperWerewolfSupporter/TableDrawUtil.swift)、[回帰確認手順](player-setup-swiftui.md)
+
+### Derived State（派生状態）と Single Source of Truth
+
+旧初期配置画面は、選択済み参加者ID、座席のUILabel、UITableViewのチェックマーク、ナビゲーションボタンの有効/無効を別々に更新していた。画面の各部品に同じ情報を複製して管理すると、更新漏れが起こりやすい。
+
+新しいViewModelは `@Published private(set) var state: PlayerSetupState` を持ち、名簿・人数・選択順・開始済みを一つの値として変更する。座席の名前・チェックマーク・「次へ」の押下可否はその値から導出し、別の正本にしない。
+
+例として、「指定人数を選んだか」などの条件を `canStart` の計算プロパティにする。
+
+```swift
+// 概念を示す簡略例（実際は人数範囲・本人ID・重複・存在も確認）
+var canStart: Bool {
+    guard let count = seatCount else { return false }
+    return !hasStarted && selectedPlayerIDs.count == count
+}
+```
+
+この場合、参加者の選択・解除ごとに `canStart = true` などと手動更新する必要がない。規則が変わっても計算の入口が一つで、同期漏れを抑えられる。
+
+```mermaid
+flowchart TD
+    Tap["参加者を選択・解除"] --> VM["PlayerSetupViewModel"]
+    VM --> State["更新した PlayerSetupState"]
+    State --> Seats["seatNames：座席の表示"]
+    State --> List["selectedPlayerIDs：チェックマーク"]
+    State --> CanStart["canStart：次へボタン"]
+    State --> Count["選択人数表示"]
+```
+
+`hasStarted` はセッション生成を一度に制限するための実際の状態なので保持する。何でも計算で作るのではなく、操作の結果として保存すべき事実と、事実から導出できる値を区別する。
+
+### Combineの購読とUIKit / SwiftUIの同期
+
+SwiftUI側は `@ObservedObject` でViewModelを監視するが、既存のナビゲーションバーはUIKitが所有している。UIKitの「次へ」も同じ状態に同期できるよう、CombineのPublisherを購読する。
+
+```swift
+// InitialisePlayerPositionViewController.swift
+stateSubscription = viewModel.$state.sink { [weak self] state in
+    self?.nextButton.isEnabled = state.canStart
+}
+```
+
+- Publisher: 値の変更を流す。
+- Subscriber: 流れてきた値を受け取る。ここでは `sink`。
+- `AnyCancellable`: 購読の寿命を管理する。Controllerが所有し、解放時に購読も終了する。
+- `@Published` の通知は値が保存される前に発生するので、クロージャ内ではViewModelを再読込せず、引数として受け取った新しいstateを使う。
+- ViewModelはメインアクターに隔離しているので、本実装の状態変更と購読もメイン側で行う。
+
+これはリアクティブな状態管理の一例。SwiftUIとUIKitの混在期間でも、手作業の `reloadData()` やラベルの更新処理を増やさずに共通の状態を反映できる。Combineを使っていても、ここではバックグラウンドスレッドへの処理移行や非同期通信を行っているわけではない。
+
+### 座席の同一性・座標系・レイアウト
+
+人物一覧のIDにはUUIDを利用する。一方、机の各座席は「何番目の席か」が同一性なので、座席のViewには固定スロットのインデックスを使う。座席から人物を入れ替えても座席そのもののIDは変わらない。
+
+`GeometryReader` はViewに割り当てられたローカルの表示サイズを取得する。使える領域内に4:3の長方形を配置し、そのCGRectを `TableDrawUtil.seatFrames` に渡す。`ZStack` の中に机と座席を重ね、座席の中心座標 `midX / midY` を指定する。`frame(width:height:)` はサイズ、`position(x:y:)` は親の座標系での中心位置。
+
+従来の座標計算のimportだけFoundationへ変え、4〜16人の相対的な配置・順序は変更していない。旧UIKitはAuto Layoutで確保された領域から座標変換を行い、新SwiftUIは盤面View内の同じローカル座標系で計算・描画する。ピクセル位置を完全に引き継ぐのではなく、同じ座席番号と相対配置を異なる画面サイズに適用する。
+
+座席では省略名、一覧ではフルネームを表示する。見かけが同じ省略名でも人物の識別はUUIDで行い、座席のVoiceOver用ラベルには元の名前を渡す。実機で文字の視認性と読み上げも確認する。
+
+横長の画面は左右2ペイン、縦長・狭い幅は上下に配置する。画面サイズに応じて構造を変更することも適応的レイアウトの一つ。
+
+### ナビゲーションと状態の受け渡し
+
+`PlayerSetupViewModel.startSession()` は既存 `GameSession` の生成条件を満たす場合だけ インスタンスを返す。発火元のControllerはStoryboardの `underDiscussion` segueの `sender` にこの参照を渡し、`prepare(for:sender:)` で議論画面に設定する。ViewModelはゲーム開始可否とセッション生成までを担当し、画面遷移そのものを実行しない。
+
+`hasStarted` により一度だけ生成する。初期配置を終わらせて新規対戦する場合は、新しい初期配置画面・ViewModel・GameSessionを生成する。画面同士でUILabelや選択一覧のコピーを同期する必要はない。
+
+今回もiOS 15の入力ダイアログとUIKitのナビゲーションバーは維持する。すべての画面を同じ時点で完全なSwiftUIに置き換えることが目的ではない。初期配置の状態処理を切り離せば、後で入力UIやナビゲーション方式だけを変更できる。
+
+### 復習ポイント
+
+- 「次へ」の有効/無効を派生状態とする利点を説明する。
+- 選択解除で後ろの座席が詰まっても、名簿のUUIDや名前を変えなくてよい理由を説明する。
+- `@Published` の通知時点と発行された新しい値の利用を説明する。
+- `ForEach` で座席にはスロット番号、人物にはUUIDを使う違いを説明する。
+- 4人〜16人の座席形状と境界を確認する単体テストと、端末上のレイアウトやsegueを確認する実機テストは別であることを説明する。

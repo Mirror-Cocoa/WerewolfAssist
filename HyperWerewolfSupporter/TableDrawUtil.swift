@@ -6,7 +6,7 @@
 //  Copyright © 2018年 mycompany. All rights reserved.
 //
 
-import UIKit
+import Foundation
 
 enum TableDrawUtil {
     static func seatFrames(positionCount: Int, outerRect: CGRect) -> [CGRect] {

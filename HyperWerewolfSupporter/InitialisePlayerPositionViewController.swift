@@ -7,44 +7,38 @@
 //
 
 import UIKit
+import SwiftUI
+import Combine
 
-class InitialisePlayerPositionViewController: UIViewController, UITableViewDelegate, UITableViewDataSource {
-    
-    private var personNum = 10
-    @IBOutlet weak var outerTable: UIView!
-    @IBOutlet weak var memberList: UITableView!
-    @IBOutlet weak var nextButton: UIBarButtonItem!
+// Storyboard / UINavigationController と SwiftUI の初期配置画面をつなぐ。
+final class InitialisePlayerPositionViewController: UIViewController {
+    @IBOutlet private weak var nextButton: UIBarButtonItem!
 
-    private var memberLabelList: [UILabel] = []
-    private var innerTableList: [UIView] = []
-    private var innerTableRectList: [CGRect] = []
-
-    private var registry = PlayerRegistry()
-    // 選択順がそのまま座席順。0番目は常に「あなた」。
-    private var selectedPlayerIDs: [UUID] = []
-    private var session: GameSession?
+    private let viewModel = PlayerSetupViewModel()
+    private var stateSubscription: AnyCancellable?
     private var didShowSetup = false
-    private var didChooseCount = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        registry = PlayerRegistry.load()
-        if let you = registry.youPlayerId { selectedPlayerIDs = [you] }
-        memberList.dataSource = self
-        memberList.delegate = self
-        memberList.reloadData()
-        nextButton.isEnabled = false
-    }
 
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        if didChooseCount {
-            squareTablePositionSet()
-            for (index, label) in memberLabelList.enumerated() {
-                label.text = selectedPlayerIDs.indices.contains(index)
-                    ? registry.player(id: selectedPlayerIDs[index]).map { PlayerNameDisplay.compact($0.name) } : ""
-            }
-            nextButton.isEnabled = session == nil && selectedPlayerIDs.count == personNum
+        let hosting = UIHostingController(rootView: PlayerSetupView(viewModel: viewModel) { [weak self] in
+            self?.showAddParticipantAlert()
+        })
+        addChild(hosting)
+        hosting.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(hosting.view)
+        NSLayoutConstraint.activate([
+            hosting.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            hosting.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            hosting.view.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            hosting.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)
+        ])
+        hosting.didMove(toParent: self)
+
+        // Combine の通知で、UIKit のナビゲーションボタンも新しい状態に同期する。
+        // @Published は変更前に通知するため、viewModel.state ではなく受け取った値を使用。
+        stateSubscription = viewModel.$state.sink { [weak self] state in
+            self?.nextButton.isEnabled = state.canStart
         }
     }
 
@@ -53,12 +47,15 @@ class InitialisePlayerPositionViewController: UIViewController, UITableViewDeleg
         guard !didShowSetup else { return }
         didShowSetup = true
 
-        if registry.players.isEmpty {
+        switch viewModel.state.requirement {
+        case .missingParticipants:
             showSetupWarning(title: "参加者が未登録です", message: "「参加者を管理」から参加者を登録してください")
-        } else if registry.youPlayerId == nil {
+        case .missingSelf:
             showSetupWarning(title: "「あなた」が未登録です", message: "自分の名前を長押しし本人登録を行ってください")
-        } else {
-            initSetAlert()
+        case .chooseCount:
+            showSeatCountAlert()
+        case .ready:
+            break
         }
     }
 
@@ -70,7 +67,8 @@ class InitialisePlayerPositionViewController: UIViewController, UITableViewDeleg
         present(alert, animated: true)
     }
 
-    func initSetAlert() {
+    // iOS 15 互換と既存の入力・キャンセル動作を維持するため、入力ダイアログはUIKitのまま。
+    private func showSeatCountAlert() {
         let alert = UIAlertController(title: "人数を入力してください", message: "4〜16までの数値", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel) { [weak self] _ in
             self?.navigationController?.popViewController(animated: true)
@@ -82,139 +80,35 @@ class InitialisePlayerPositionViewController: UIViewController, UITableViewDeleg
         alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self, weak alert] _ in
             guard let self = self else { return }
             guard let text = alert?.textFields?.first?.text, let count = Int(text),
-                  (4...16).contains(count) else {
+                  self.viewModel.chooseSeatCount(count) else {
                 self.showSetupWarning(title: "人数を確認してください", message: "人数は4人〜16人の間で入力してください")
                 return
             }
-            self.personNum = count
-            self.didChooseCount = true
-            self.squareTablePositionSet()
-            self.refreshSelection()
         })
         present(alert, animated: true)
     }
 
-    private func refreshSelection() {
-        for (index, label) in memberLabelList.enumerated() {
-            label.text = selectedPlayerIDs.indices.contains(index)
-                ? registry.player(id: selectedPlayerIDs[index]).map { PlayerNameDisplay.compact($0.name) } : ""
-        }
-        nextButton.isEnabled = session == nil && didChooseCount && selectedPlayerIDs.count == personNum
-        memberList.reloadData()
-    }
-
-    /**
-     * 机を描画する
-     */
-    func squareTablePositionSet() {
-        
-        let frames = TableDrawUtil.seatFrames(positionCount: personNum, outerRect: outerTable.convert(outerTable.bounds, to: view))
-        guard frames.count == personNum, frames != innerTableRectList else { return }
-        innerTableList.forEach { $0.removeFromSuperview() }
-        innerTableList.removeAll()
-        innerTableRectList = frames
-        
-        var cnt = 0
-        
-        self.memberLabelList = [UILabel](repeating: UILabel(frame:.zero), count: personNum)
-        
-        
-        for innerTableRect in innerTableRectList {
-            let innerTable = UIView.init(frame: innerTableRect)
-            innerTable.backgroundColor = UIColor.init(red: 230/255, green: 255/255, blue: 230/255, alpha: 90/100)
-            
-            //上下左右のCALayerを作成
-            let rectArray = [
-                CGRect(x: 0, y: 0, width: innerTable.frame.width, height: 1.0),
-                CGRect(x: 0, y: 0, width: 1.0, height:innerTable.frame.height),
-                CGRect(x: 0, y: innerTable.frame.height, width: innerTable.frame.width, height:-1.0),
-                CGRect(x: innerTable.frame.width, y: 0, width: -1.0, height:innerTable.frame.height)
-            ]
-            
-            for idx in 0..<rectArray.count {
-                let border = CALayer()
-                border.frame = rectArray[idx]
-                border.backgroundColor = UIColor.black.cgColor
-                innerTable.layer.addSublayer(border)
-            }
-
-            // 小テーブルの追加
-            self.view.addSubview(innerTable)
-            
-            // 小テーブルにラベルの追加
-            self.memberLabelList[cnt] = UILabel(frame:CGRect(x:0,y:0,width:innerTableRect.width,height:innerTableRect.height))
-            
-            self.innerTableList.append(innerTable)
-            
-            if cnt == 0 {
-                memberLabelList[cnt].text = selectedPlayerIDs.first.flatMap { registry.player(id: $0) }.map { PlayerNameDisplay.compact($0.name) } ?? ""
-            } else {
-                memberLabelList[cnt].text = ""
-            }
-            self.memberLabelList[cnt].textColor = UIColor.black
-            self.memberLabelList[cnt].textAlignment = NSTextAlignment.center
-            self.memberLabelList[cnt].adjustsFontSizeToFitWidth = true
-            self.memberLabelList[cnt].isUserInteractionEnabled = false
-            
-            innerTable.addSubview(self.memberLabelList[cnt])
-            
-            cnt += 1
-        }
-        
-    }
-    
-    // MARK: - TableView
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        return registry.players.count
-    }
-
-    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "memberCell", for: indexPath)
-        guard registry.players.indices.contains(indexPath.row) else { return cell }
-        let player = registry.players[indexPath.row]
-        cell.textLabel?.text = player.name
-        cell.accessoryType = selectedPlayerIDs.contains(player.id) ? .checkmark : .none
-        return cell
-    }
-
-    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        defer { tableView.deselectRow(at: indexPath, animated: true) }
-        guard didChooseCount, registry.players.indices.contains(indexPath.row) else { return }
-        let id = registry.players[indexPath.row].id
-        guard id != registry.youPlayerId else { return }
-        if let index = selectedPlayerIDs.firstIndex(of: id) {
-            selectedPlayerIDs.remove(at: index)
-        } else if selectedPlayerIDs.count < personNum {
-            selectedPlayerIDs.append(id)
-        }
-        refreshSelection()
-    }
-
-    // MARK: - 参加者登録
-    @IBAction func memberAdd(_ sender: Any) {
+    private func showAddParticipantAlert() {
+        guard viewModel.state.canAddParticipant, presentedViewController == nil else { return }
         let alert = UIAlertController(title: "参加者の登録を行います。", message: "登録したい参加者の名前を入力してください。", preferredStyle: .alert)
         alert.addTextField { $0.placeholder = "参加者名" }
         alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel))
         alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self, weak alert] _ in
             guard let self = self, let name = alert?.textFields?.first?.text else { return }
-            guard self.registry.add(name: name) else {
-                let warning = UIAlertController(title: "登録できません", message: "空欄または同じ名前は登録できません。", preferredStyle: .alert)
+            guard self.viewModel.addParticipant(name: name) else {
+                let warning = UIAlertController(title: "登録できません", message: "名前が空欄・重複しているか、保存できませんでした。", preferredStyle: .alert)
                 warning.addAction(UIAlertAction(title: "OK", style: .default))
                 self.present(warning, animated: true)
                 return
             }
-            self.registry.save()
-            self.refreshSelection()
         })
         present(alert, animated: true)
     }
 
-    // MARK: - 対戦開始
-    @IBAction func onClickNextButton(_ sender: Any) {
-        // Storyboard ではボタンに Action のみを接続し、Segue はこの処理から1回だけ実行する。
-        guard session == nil else { return }
-        guard didChooseCount,
-              let newSession = GameSession(registry: registry, seatIDs: selectedPlayerIDs, seatCount: personNum) else {
+    // Storyboard の「次へ」Action から一度だけ segue を実行する。
+    @IBAction private func onClickNextButton(_ sender: Any) {
+        guard !viewModel.state.hasStarted else { return }
+        guard let session = viewModel.startSession() else {
             let alert = UIAlertController(title: "参加者を確認してください",
                                           message: "本人を含めて指定した人数を選択してください。",
                                           preferredStyle: .alert)
@@ -222,16 +116,14 @@ class InitialisePlayerPositionViewController: UIViewController, UITableViewDeleg
             present(alert, animated: true)
             return
         }
-        session = newSession
-        nextButton.isEnabled = false
-        performSegue(withIdentifier: "underDiscussion", sender: nil)
+        performSegue(withIdentifier: "underDiscussion", sender: session)
     }
 
     override func prepare(for segue: UIStoryboardSegue, sender: Any?) {
         guard segue.identifier == "underDiscussion",
               let under = segue.destination as? UnderDiscussionViewController,
-              let session = session else { return }
-        // データのコピーや UILabel の移動ではなく、対戦セッションの参照のみ渡す。
+              let session = sender as? GameSession else { return }
+        // GameSession は複製せず、生成したインスタンスを議論画面へ渡す。
         under.session = session
     }
 }
