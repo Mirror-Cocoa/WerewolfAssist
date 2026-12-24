@@ -1,0 +1,399 @@
+# WerewolfAssist 設計・技術学習ノート
+
+このノートは、HyperWerewolfSupporter のモダナイゼーションを、iOS開発の学習・転職時の振り返りに活かすためのもの。
+用語の辞書ではなく、**何が問題だったか → なぜこの設計にしたか → どのコードに現れているか → どこまで保証できるか**を記録する。
+
+- 初版: 2026-12-24
+- 対象: `modernization` の [0cca99a](https://github.com/Mirror-Cocoa/WerewolfAssist/commit/0cca99a00a14d1e35578c774a7aa7966f1a3ec7a) と、参加者登録画面の SwiftUI 移行 [91e82a4 / PR #52](https://github.com/Mirror-Cocoa/WerewolfAssist/pull/52)。
+- 現時点の状態: 上記の責務分離は `modernization` に反映済み。PR #52 は初版作成時点で未マージだが、本人による回帰テストはOKとの報告あり。自動テストの実行結果は別途確認する。
+- 運用: 今後、新機能・リファクタリングで新しい設計判断やSwiftの概念を使ったら、このノートに追記する。既存の仕様・検証手順は [game-state-migration.md](game-state-migration.md) などの個別ドキュメントも参照する。
+
+## 1. 最初に押さえたい全体像
+
+従来はUIKitのViewControllerが、画面描画、参加者データ、対戦の状態、タイマー、ジェスチャー処理など、多くを同時に担当していた。目標は単にSwiftUIに置き換えることではなく、**UIを変えてもゲームのルールや保存データを変更せずに済む構造**を作ること。
+
+| レイヤー・役割 | 実体 | 担当すること |
+| --- | --- | --- |
+| Model / Domain | `PlayerRegistry`, `GameSession`, `GameState`, `DiscussionCountdown` | 名簿・永続化・対戦の状態・ルール・時間計算 |
+| Presentation / Input | `DiscussionPresentation`, `DiscussionRoleInput`, `DiscussionDayInput` | 表示用データの生成、ユーザー操作の解釈、複数段階の入力 |
+| ViewModel（参加者登録） | `ParticipantRegistrationViewModel` | 画面からの操作受付、Modelへの委譲、保存と状態通知 |
+| UIKit View / Controller | `UnderDiscussionViewController`, `DiscussionBoardRenderer`, `DiscussionResultRenderer` | Viewの描画、ジェスチャー、Storyboard接続、画面ライフサイクル |
+| SwiftUI View（参加者登録） | `ParticipantRegistrationView`, `ParticipantNameEditor` | 状態に応じた一覧・入力画面の宣言 |
+| UIKitとSwiftUIの接続 | `PersonListViewController` + `UIHostingController` | 既存のUINavigationControllerとSwiftUIの接続 |
+
+```mermaid
+flowchart TD
+    Home["タイトル・初期配置（UIKit）"]
+    Home --> Bridge["PersonListViewController<br/>UIHostingController"]
+    Bridge --> View["ParticipantRegistrationView<br/>SwiftUI"]
+    View -->|"編集・追加・削除・本人指定"| VM["ParticipantRegistrationViewModel"]
+    VM -->|"@Published で状態通知"| View
+    VM --> Registry["PlayerRegistry"]
+    Registry --> Defaults["UserDefaults"]
+    Home -->|"GameSessionを生成・参照を渡す"| Discussion["UnderDiscussionViewController"]
+    Discussion --> Input["DiscussionRoleInput / DiscussionDayInput"]
+    Input --> Session["GameSession"]
+    Registry -->|"参加者のスナップショット"| Session
+    Session --> Presentation["DiscussionPresentation"]
+    Presentation --> Renderer["UIKit Renderers"]
+    Discussion --> Timer["DiscussionTimerController"]
+    Timer --> Countdown["DiscussionCountdown"]
+```
+
+ここでいうレイヤーは実際の責務を説明する区分であり、プロジェクト全体が厳密なClean ArchitectureやDDDを採用済みという意味ではない。議論画面はまだUIKitのControllerを中心とする構成で、参加者登録画面からMVVMを導入している。
+
+## 2. MVC・MVVM・責務分離
+
+### MVC と MVVM の違い
+
+| | MVC | MVVM |
+| --- | --- | --- |
+| 主な要素 | Model / View / Controller | Model / View / ViewModel |
+| 画面の状態 | ControllerがViewの更新を指示することが多い | ViewModelが状態を公開し、Viewが監視する |
+| UIKitでの典型例 | `UITableViewDataSource`、`reloadData()`、`IBAction` | UIKitでも採用可能 |
+| SwiftUIでの典型例 | SwiftUIでもMVC風の分離は可能 | `ObservableObject`、`@Published`、`@ObservedObject` |
+| 注意点 | Controllerが肥大化しやすい | ViewModelに何でも集めると、同じ肥大化が起こる |
+
+MVCが古くてMVVMが常に優れているわけではない。UIの仕組み、機能の複雑さ、テストのしやすさで選ぶ。今回のSwiftUIへの移行は、状態を監視する仕組みと相性がよいためMVVMを使った。
+
+### SRP（一つの変更理由）・SoC（関心の分離）
+
+- **SRP: Single Responsibility Principle** — クラスやモジュールの責務を、同じ理由で変更されるものにまとめる。メソッドを一つにする原則ではない。
+- **SoC: Separation of Concerns** — UIの描画、ビジネスルール、保存、時間計算など、異なる関心事を分ける。
+- **凝集度 / 結合度** — 関係する処理を近くに集め、異なる責務への依存を必要最小限にする。
+
+議論画面では、`UnderDiscussionViewController` が担当していた操作・描画・時間管理を、個別のコンポーネントへ分離した。結果表のレイアウト変更が時間計算に影響しない、タイマーのテストにUIKitが不要、というのが具体的な利点。分割するためだけにファイルを細分化するのは目的ではない。
+
+Spring BootでのController（HTTPの入出力）とService（処理・ルール）の分離を思い浮かべると入りやすい。ただし、iOSのViewModelはHTTPのServiceではなく画面固有の状態・操作を扱う。今回のModelはRepository層やUseCase層を厳格に分けているわけではない。
+
+関連: [UnderDiscussionViewController.swift](../HyperWerewolfSupporter/UnderDiscussionViewController.swift)、[Discussionディレクトリ](../HyperWerewolfSupporter/Discussion)
+
+## 3. データ設計: ID・状態・永続化
+
+関連: [GameModels.swift](../HyperWerewolfSupporter/Models/GameModels.swift)
+
+### UUIDと識別子（Identity）
+
+名前や配列のインデックスを人の識別子にすると、名前変更、追加、削除、座席順変更のたびに関連が壊れやすい。今回の `Player.id` はUUIDで一度発行すると維持する。
+
+- `PlayerRegistry.players` の登録順と `GameSession.state.players` の座席順は独立可能。
+- 自分のID、CO、占い師、占い対象などはUUIDで関連付ける。
+- 名前が短縮表示で同じになっても、データ上の人物は区別できる。
+- SwiftUIの `ForEach(..., id: \.id)` でも、行の安定した識別子として利用する。
+- ただしUUIDだけで入力エラーやデータ整合性が自動的に防げるわけではない。存在確認・重複確認はModelで実施する。
+
+DBでいう主キーと表示名を分ける考え方に近い。行番号や名前は主キーの代わりにはしない。
+
+### Single Source of Truth（状態の唯一の正本）
+
+同じ事実を複数箇所で別々に更新すると、同期漏れが起こる。対戦中のルール・記録は1対戦につき一つの `GameSession` を正本にする。
+
+| 管理するデータ | 所有者 | 保存 |
+| --- | --- | --- |
+| 登録した名前と本人ID | `PlayerRegistry` | UserDefaultsの `playerRegistry` |
+| 座席順、CO、死亡、占い・霊能結果、日付 | `GameSession` → `GameState` | 現仕様では対戦中のみメモリ |
+| 表示用の省略名、座席・表のデータ | `DiscussionPresentation` 等 | 必要に応じて生成、保存しない |
+| 入力途中の名前や選択中の役職 | View / ViewModel / Input | 一時状態 |
+
+名簿を対戦データから分離したので、対戦終了後に名簿が消えたり死亡情報が持ち越されたりする問題を避ける構造になった。画面間では、UILabelや対戦データのコピーではなく `GameSession` の参照を渡す。
+
+注意: `PlayerRegistry` は値型で画面ごとに読み込むため、同時に複数の画面・Sceneから編集することまで厳密に保証しているわけではない。現在は再表示時に `reload()` する。複数編集を扱うなら共有ストアや競合制御が必要。
+
+### struct（値型）と class（参照型）
+
+| | struct | class |
+| --- | --- | --- |
+| 代入・引数渡し | 値のコピーという意味論 | 同じインスタンスへの参照を共有 |
+| 今回の例 | Player、GameState、PlayerRegistry、DiscussionCountdown | GameSession、ViewModel、TimerController |
+| 使いどころ | スナップショット、更新前後の状態、データ | 共有状態、ライフサイクル、監視対象 |
+| 注意点 | コピーの中に参照型が含まれると、その内部は共有しうる | 意図しない共有・循環参照・並行更新に注意 |
+
+`GameSession` は共有したいのでclass、名簿は対戦と分離し更新候補を作りたいのでstruct。SwiftのArrayなどにはコピーオンライトによる最適化もあるが、値型としての振る舞いを前提に設計する。
+
+関連するSwiftの機能:
+- `private(set)`: 読み取りは許可し、直接の書き込みを制限。状態を変更する入口をModelやViewModelのメソッドに限定。
+- `mutating`: structのメソッドが自身の状態を書き換える場合に必要。
+- `final class`: 継承を禁止し、今回想定する使い方を明確化。
+- Optional（`UUID?`, `DeathInfo?`）: 「本人未指定」「まだ死亡していない」を型で表現。`guard let` で安全に取り扱う。
+
+### CodableとUserDefaults、後方互換性
+
+`Codable` はSwiftの値をエンコード・デコード可能にする仕組み。現在は `JSONEncoder` / `JSONDecoder` で名簿をデータ化してUserDefaultsに保存する。
+
+既存ユーザーの名簿を失わないように、`playerRegistry` → 旧 `gameState` → 旧 `person` の順で読み込む移行経路を用意した。旧キーは削除しない。旧形式にIDがない場合はUUIDを生成して新形式を保存する。
+
+UserDefaultsは小さな設定・名簿に適するが、巨大な履歴・検索・トランザクションを扱うDBではない。Codableは暗号化でもない。対戦履歴を永続化するようになった際は、データ量・移行・整合性を踏まえて別方式も検討する。
+
+旧データ移行、空の名簿が有効であること、旧キーを保持することはテスト対象。すでに失われたデータまで復元できるわけではない。
+
+## 4. ゲームルール・入力・表示の分離
+
+### カプセル化と不変条件（Invariant）
+
+`GameSession.recordCO` / `recordFortune` / `recordSpirit` / `advanceDay` などを経由して状態を変更し、データ整合性を守る。
+
+例: 占い結果は「COした占い師が自分以外を占う」、同じ占い師・同じ日には一件（訂正時は対象レコードのみ置換）。死亡者へのCO・占い結果の後入力は許容する。UIの入力可否だけにルールを依存させない。
+
+現在の4〜16人、15日間、占い・霊能のCO枠各3人、1人2役までといった制限は現行仕様・表示制約。人狼一般の普遍的なルールではない。
+
+### enum・状態遷移・アトミックな更新
+
+`DiscussionAction` はCO/白/黒/溶などの選択肢、`DiscussionDayInput.Choice` は選択なし/GJ/参加者UUIDをenumで表現している。文字列比較や特別な行番号よりも、意図が読み取りやすい。関連値付きenumで「値を持つ場合」を表せる。
+
+吊り・噛みの入力では、吊りを選択した時点で対戦を進めず、噛み対象まで確定した段階で `GameSession.advanceDay` を呼ぶ。
+
+```mermaid
+flowchart TD
+    Start["翌日を選択"] --> Hang["吊り対象を選択"]
+    Hang --> Kill["噛み対象 / GJを選択"]
+    Kill --> Check{"全条件を満たす？"}
+    Check -->|はい| Commit["吊り・噛み・日付をまとめて更新"]
+    Check -->|いいえ| Cancel["入力を破棄・対戦状態を保持"]
+    Hang -->|キャンセル| Cancel
+    Kill -->|キャンセル| Cancel
+```
+
+これは状態遷移（State Machine）の考え方。今は `selectingKilled` や `pendingHang` を持つ構造で、全遷移が単一enumの厳密な状態機械として設計されているわけではない。
+
+**アトミック性（Atomicity）** は、成立条件を満たした操作を全部適用するか、何もしないかという考え方。DBのトランザクションやSnowflakeのDMLをイメージすると理解しやすい。今回は事前条件をすべて検証してから、メモリ上の状態を順に更新する設計であり、DBのACIDトランザクションや並行実行時の原子性を保証するわけではない。
+
+関連: [DiscussionInteraction.swift](../HyperWerewolfSupporter/Discussion/DiscussionInteraction.swift)
+
+### Presentation Model / Projection（表示用の射影）
+
+`DiscussionPresentation(session:)` は `GameSession` から座席と結果表の描画に必要な情報だけを組み立てる。描画側が「どの占い師の結果をどの行に出すか」を計算しなくてよい。
+
+```swift
+// UnderDiscussionViewController.swift の処理を抜粋
+let presentation = DiscussionPresentation(session: session)
+resultRenderer.render(cells: presentation.resultCells)
+```
+
+PresentationはModelから生成したスナップショットであって、別の正本ではない。表示情報はViewへ渡すDTOに似ているが、用途はUI向けの射影。専用のViewModelではなく、状態を持たない表示データを組み立てる型として採用した。
+
+省略名はこの段階で生成し、名簿の元データは変更しない。SQLのSELECTで必要な列・計算結果を射影するイメージに近い。
+
+関連: [DiscussionPresentation.swift](../HyperWerewolfSupporter/Discussion/DiscussionPresentation.swift)、[DiscussionRenderers.swift](../HyperWerewolfSupporter/Discussion/DiscussionRenderers.swift)
+
+## 5. タイマー・ライフサイクル・DI
+
+### 時間計算と表示イベントを分離する
+
+以前はタイマー通知が止まると経過時間も止まる問題があった。今回の `DiscussionCountdown` は「何回Timerが発火したか」ではなく、終了予定時刻から残り時間を求める。
+
+```swift
+// 概念を示す簡略例（実装には開始/停止状態、上限、端数処理がある）
+let deadline = now.addingTimeInterval(240)
+let remaining = max(0, deadline.timeIntervalSince(now))
+```
+
+- `DiscussionCountdown`: 時間の計算・開始・一時停止・停止。
+- `DiscussionTimerController`: 表示更新を通知、Timerの管理。
+- UIKit側: 残り秒数を表示して、Sceneのバックグラウンド移行・復帰を通知する。
+- `RunLoop.main.add(timer, forMode: .common)`: 通常モードだけでなくスクロール等で使うモードでも表示更新しやすくする。
+
+**バックグラウンドでTimerが必ず動き続ける設計ではない。** OSがプロセスを停止しても終了予定時刻を保持し、復帰したときに正しい残り時間を計算する。強制終了後のタイマー復元や期限到達時の通知・音は未実装。現在はwall clockの `Date` を使うため、端末時刻変更で影響を受けうる。厳密な経過時間にはmonotonic clock等も検討余地がある。
+
+### 依存性の注入（DI: Dependency Injection）
+
+タイマーは現在時刻を外から受け取れる。
+
+```swift
+// DiscussionTimerController.swift
+init(now: @escaping () -> Date = { Date() }) {
+    self.now = now
+}
+```
+
+本番は実際の時刻、テストでは任意の時刻を返す関数を注入する。30秒経つのを実際に待たなくても経過時間をテストできる。参加者登録ViewModelも `UserDefaults` を注入でき、テストでは専用suiteを使うので普段の名簿を変更しない。
+
+Springでのコンストラクタインジェクションに似ている。DIコンテナ（Springのような仕組み）は不要で、引数から依存先を受け取るだけでもDIになる。すべての型をプロトコルに抽象化する必要はない。
+
+### クロージャ、ARC、weak self
+
+タイマーは `onUpdate: ((Int, Bool) -> Void)?` で結果を通知する。クロージャは処理を値として渡す仕組み。`@escaping` は関数の呼び出しが終了した後も利用するクロージャを示す。
+
+```swift
+// UnderDiscussionViewController.swift
+timerController.onUpdate = { [weak self] seconds, running in
+    self?.renderTimer(seconds: seconds, running: running)
+}
+```
+
+ARC（Automatic Reference Counting）は参照型の所有関係を数えてメモリを管理する。ControllerがTimerControllerを所有し、TimerControllerがクロージャを保存、そのクロージャがControllerを強参照するような構造では循環参照になりうる。`[weak self]` はControllerへの強参照を避け、解放済みなら処理しない形にする。すべてのクロージャに無条件でweakを使うのではなく、所有関係と寿命を考えて判断する。
+
+関連: [DiscussionTimerController.swift](../HyperWerewolfSupporter/Discussion/DiscussionTimerController.swift)、[GameModels.swift](../HyperWerewolfSupporter/Models/GameModels.swift)
+
+## 6. SwiftUI / MVVM: 参加者登録画面
+
+対象コミット: [91e82a4](https://github.com/Mirror-Cocoa/WerewolfAssist/commit/91e82a4ea9c45e0368c1d43269749339d24df76a)
+
+コード:
+- [ParticipantRegistrationViewModel.swift](https://github.com/Mirror-Cocoa/WerewolfAssist/blob/91e82a4ea9c45e0368c1d43269749339d24df76a/HyperWerewolfSupporter/ParticipantRegistration/ParticipantRegistrationViewModel.swift)
+- [ParticipantRegistrationView.swift](https://github.com/Mirror-Cocoa/WerewolfAssist/blob/91e82a4ea9c45e0368c1d43269749339d24df76a/HyperWerewolfSupporter/ParticipantRegistration/ParticipantRegistrationView.swift)
+- [PersonListViewController.swift](https://github.com/Mirror-Cocoa/WerewolfAssist/blob/91e82a4ea9c45e0368c1d43269749339d24df76a/HyperWerewolfSupporter/PersonListViewController.swift)
+
+### 命令的UIと宣言的UI
+
+UIKitでは、名簿更新後に `reloadData()` を呼び、セルを描画し、本人指定ラベルを設定するという「どのように画面を更新するか」をControllerが指示していた。
+
+SwiftUIでは「今の状態ならどんな見た目になるか」をViewに宣言する。
+
+```swift
+// 実装の要点を示す抜粋・簡略化
+@ObservedObject var viewModel: ParticipantRegistrationViewModel
+
+var body: some View {
+    List {
+        ForEach(viewModel.registry.players, id: \.id) { player in
+            Text(player.name)
+        }
+    }
+}
+```
+
+状態の変化をSwiftUIが検知して必要なUIを更新する。Viewのbodyは何度も評価されうるため、bodyで名簿を保存したり副作用を起こしたりしない。必ずしも全画面が毎回描画されるという意味ではない。
+
+### プロパティラッパーと状態の所有者
+
+| 概念 | 意味 | 今回の利用 |
+| --- | --- | --- |
+| `ObservableObject` | 変更通知を購読できる参照型 | ParticipantRegistrationViewModel |
+| `@Published` | プロパティの変更を通知 | registry / isEditing / editor |
+| `@ObservedObject` | 外部が所有するObservableObjectを監視 | SwiftUI側のviewModel |
+| `@State` | Viewの同一性・寿命に結び付けられる一時状態 | 入力中の名前、エラー表示 |
+| `@Binding` / `$name` | 他の場所が所有する状態への読み書きの接続 | TextFieldへ `$name` を渡す（独自の@Binding宣言はまだ未使用） |
+| `@Environment` | View階層から提供される値を取得する | シートの `dismiss` |
+| `@StateObject` | SwiftUI側がObservableObjectを所有する場合に利用 | 今回は未使用 |
+| `@MainActor` | メインアクターに分離し、UI状態へのアクセスを整理 | ViewModel / SwiftUI View |
+
+所有関係が重要: 今回のViewModelは `PersonListViewController` が生成・所有する。そのためSwiftUI側は `@ObservedObject` を選んだ。SwiftUIが所有する構造へ変えるなら `@StateObject` などを検討する。
+
+`@MainActor` はUI関連状態をメインアクターに隔離するためのSwift Concurrencyの機能であり、すべての非同期処理を自動的に安全にする魔法ではない。現時点で名簿操作は同期処理。async/await・Taskを使った非同期処理は未導入で、今後の通信や重い処理で学ぶ。
+
+### データの流れとViewModelの責務
+
+1. Viewで入力する。名前入力中のテキストは `@State` にのみある。
+2. OKでViewModelの `saveName(_:for:)` を呼ぶ。
+3. ViewModelがコピーした `PlayerRegistry` に追加/編集を依頼する。空欄・重複の検証はModelに任せる。
+4. 保存処理が成功したら公開状態を更新する。
+5. `@Published` を通じてViewが更新され、成功時に入力シートを閉じる。
+
+```swift
+// ParticipantRegistrationViewModel.swift から抜粋
+private func commit(_ updated: PlayerRegistry) -> Bool {
+    guard updated.save(to: defaults) else { return false }
+    registry = updated
+    return true
+}
+```
+
+ポイントは、Viewから直接UserDefaultsを書き換えないこと、ViewModelに同じ名前検証を重複実装しないこと、保存に渡した更新候補だけを公開状態にすること。なお現在のsaveの真偽はJSONエンコードとUserDefaultsへの設定を表すもので、ディスクへの同期的な確定・永続性を厳密に保証するものではない。
+
+`ParticipantNameRequest: Identifiable, Equatable` は追加と編集をenumで表現する。編集対象はUUIDを持つため、選択してからリストの行番号に依存しない。`.sheet(item: $viewModel.editor)` はリクエストの有無に基づいて表示する。画面状態が「シートを出すか」だけのBoolと、別の編集IDに分散しにくい。
+
+### UIKitとSwiftUIの共存（段階的移行）
+
+`UIHostingController(rootView:)` でSwiftUIのViewをUIKitのViewControllerとして扱う。既存の `PersonListViewController` に子Controllerとして追加し、Auto Layoutでsafe area内に配置している。Storyboardの既存segue・UINavigationControllerを維持できる。
+
+UIKitのControllerはタイトル・追加ボタン・編集ボタン、ライフサイクルを担当し、一覧の描画やデータ操作はSwiftUIとViewModelへ移した。戻る・完了の画面遷移も大きく変えず、他の画面はまだUIKit。
+
+iOS 15を最低対応OSとして維持するため、名前入力にはSwiftUIのシートを用い、シート内のナビゲーションには `NavigationView` を使用。iOS 16以降の `NavigationStack` を前提とした全面的なナビゲーション移行、iOS 17以降のObservation（`@Observable`）への移行は今回の対象外。
+
+### ジェスチャーとアクセシビリティ
+
+長押しとタップを `LongPressGesture(...).exclusively(before: TapGesture())` で排他的に扱い、本人登録と名前編集が同時に発生しないようにした。`accessibilityAction` にも本人指定と編集を設定している。
+
+アクセシビリティAPIを使っただけでVoiceOverや全端末・文字サイズでの使用性が完全に保証されるわけではない。別途実機で確認する。
+
+## 7. iOSのライフサイクル・開発環境
+
+- **AppDelegate / SceneDelegate / UIScene**: アプリ全体のイベントと、画面・ウィンドウのライフサイクルを分けて扱う。新しいSDKで起動時にSceneの採用が必要になったため、`AppDelegate.swift` にSceneDelegateを追加し、Info.plistにScene Manifestを設定した。
+- **Info.plist**: アプリの構成・動作に必要なメタデータ。現時点ではライトモード固定（`UIUserInterfaceStyle = Light`）。ハードコードされた明色背景とOSの動的色が混ざり、文字が読みにくくなる問題への暫定的な対応であり、正式なダークモード対応ではない。
+- **Deployment Target**: サポート対象の最低iOSバージョン。12.0から15.0に変更した。新しいSDKを使うことと、最低OSを最新にすることは別の判断。
+- **Swiftのバージョン**: プロジェクトのSwift言語モードは5.0。Xcode付属コンパイラのバージョンと `SWIFT_VERSION`（言語モード）は別。Swift 6言語モードへ移行済みという意味ではない。
+- **Storyboard / Segue**: UIと遷移をXcodeで定義する仕組み。初期配置の「次へ」の修正では、ボタンのActionから `performSegue` を一度だけ呼ぶ形に整理した。Storyboardは段階移行の間は残す。
+
+関連: [AppDelegate.swift](../HyperWerewolfSupporter/AppDelegate.swift)、[Info.plist](../HyperWerewolfSupporter/Info.plist)
+
+## 8. テストと安全なモダナイゼーション
+
+### テストの分け方
+
+| テスト | 何を確認するか | このプロジェクトでの例 |
+| --- | --- | --- |
+| モデル / コンポーネント | ゲームルール、状態遷移・時間計算、保存データ | `Tests/GameSessionSmokeTests.swift` |
+| ViewModel | 名簿の追加・更新・削除、本人指定、状態通知、入力拒否、保存 | `Tests/ParticipantRegistrationSmokeTests.swift`（PR #52） |
+| UI / 実機回帰 | 画面遷移、ジェスチャー、端末サイズ、キーボード、再起動 | 個別ドキュメントのチェックリスト |
+
+既存テストは `@main` 付きの実行ファイルとpreconditionを使ったスモークテスト。XCTest / Swift Testing / XCUITestやCIを全面導入したわけではない。将来は標準テストターゲットから⌘Uで実行できるようにするとよい。
+
+モデルの依存をUIKitから切り離すことで、画面を操作しなくてもルールを検証できる。一方、実機のUI操作・レイアウト・ライフサイクルはコンパイルやモデルテストだけでは保証できない。両方が必要。
+
+具体的なテストコマンド: [game-state-migration.md](game-state-migration.md)、[参加者登録の確認手順（PR #52時点）](https://github.com/Mirror-Cocoa/WerewolfAssist/blob/91e82a4ea9c45e0368c1d43269749339d24df76a/docs/participant-registration-swiftui.md)。Xcodeがない環境の静的検証をビルドや自動テストの成功と混同しない。
+
+### 段階的移行（Incremental Migration）
+
+既存のゲームルールを保ったまま小さな単位ごとに変更する。機能追加・デザイン刷新・ライブラリ全面更新を同時に実施すると、何が不具合の原因か特定しにくい。
+
+今回の流れ:
+1. UUID・GameSession・名簿永続化を整理。
+2. SDK対応、タイマー改善、ライトモード固定。
+3. 議論画面の描画・時間計算・入力を分離。
+4. 参加者登録画面をSwiftUI/MVVMへ移行。
+5. 以降、タイトル・初期配置・議論画面と段階的に移行する予定。
+
+Gitでは作業ブランチ → PR → 動作確認 → modernizationへ取り込む。これにより変更単位を追跡し、原因切り分け・レビュー・必要に応じた差し戻しをしやすくする。
+
+## 9. 転職・面接向けメモ
+
+単に「MVVMを使った」「SwiftUIを使った」と言うより、**問題 → 判断 → 実装 → 確認 → 残課題**で話すと、自分で設計意図を理解したことが伝わる。以下は練習用の要点であり、実装支援を利用した事実や検証範囲も説明できるようにする。
+
+| 想定質問 | 説明の軸 |
+| --- | --- |
+| なぜSwiftUIに移行した？ | 状態に基づく宣言的UIを取り入れ、既存UIKitと共存して段階的に移行した。Modelを先に分離した。 |
+| MVCとMVVMは何が違う？ | UI状態を誰が持ち、どのようにViewへ伝えるか。今回のObservableObjectと@Publishedの実例で説明。 |
+| なぜUUIDを使った？ | 名前・座席順・表示と人物の識別子を分離し、COや占い結果の参照を安定させた。 |
+| structとclassの選択理由は？ | 名簿や表示データは値、対戦セッションは一つの参照を共有。 |
+| タイマーがバックグラウンドで正しい理由は？ | Timerの発火回数ではなくdeadlineから残り時間を計算。ただしプロセス停止中の常時実行・強制終了からの復元は未対応。 |
+| DIは何に役立った？ | 時刻や保存先を外から渡して、待機不要・安全なテストができる。 |
+| どこでルールを検証する？ | Modelで不変条件を維持。UIでの入力制御に頼らず、無効な更新では状態を変えない。 |
+| 改修による影響をどう確認した？ | モデル・ViewModelのテスト、StoryBoard/ビルド設定の静的確認、実機の回帰テスト。実行したものと未実行のものを区別する。 |
+| AIとどのように開発した？ | AIを実装支援に使い、仕様や設計の方向性を決め、差分を確認し実機検証。採用した概念の意味・トレードオフを理解して説明する。 |
+
+### 復習課題（自分の言葉で説明してみよう）
+
+- 長押しで自分を指定したとき、UUID・ViewModel・Model・Viewの順にどんな変化が起きるか。
+- 名前変更時に `@Published` を外したら、何が起こりうるか。
+- Viewが `@StateObject` で別のViewModelを作ったら、UIKit側が所有するインスタンスとどう異なるか。
+- 吊りの選択後にキャンセルしたとき、どの変数が未更新でなければならないか。
+- タイマーのテストで30秒待つ必要がない理由を説明する。
+- UserDefaultsにゲーム履歴を大量に保存する方式の利点と欠点は何か。
+
+## 10. 今後の学習・設計判断（未実装）
+
+| 次の候補 | 学ぶ概念 | 判断を保留している理由 |
+| --- | --- | --- |
+| タイトル画面のSwiftUI化 | ナビゲーション管理、UIKitとのルーティング | iOS15互換を維持しつつ段階移行する |
+| 初期配置画面 | レイアウト、安定したID、選択状態、座標変換 | ゲーム開始条件・座席順を維持する |
+| 議論画面のSwiftUI化 | ViewModel、ジェスチャー、描画、状態更新 | 既存の操作・結果表を回帰確認しながら進める |
+| Time Travel（[#50](https://github.com/Mirror-Cocoa/WerewolfAssist/issues/50)） | 時点整合性、履歴データからの読み取り射影 | 現在、過去日付を選んでも完全な過去盤面にはならない。COに日付がなく、仕様検討が必要 |
+| テスト基盤 | XCTest / Swift Testing / UIテスト / CI | 現状のスモークテストを保ち、段階導入する |
+| Swift 6言語モード | Sendable、Actor isolation、Strict Concurrency | 現在のSwift 5言語モードを維持。まとめて変更しない |
+| 対戦履歴・保存方式 | 永続化、DB、スキーマの移行 | 現在の仕様は対戦中のみメモリ |
+
+このリストは予定であり、実装済みの技術として扱わない。
+
+## 11. このノートの更新テンプレート
+
+新しい技術や設計判断を採用したときは、該当セクションを更新するか、以下の形式で追記する。
+
+- 日付・対象PR/コミット:
+- 解決した課題:
+- 採用した設計・概念（一般的な意味）:
+- このアプリでの具体的な使い方（ファイル・メソッド・短いコード）:
+- 採用理由・代替案・トレードオフ:
+- テスト結果と未確認事項:
+- 自分の言葉で説明するためのポイント:
+
+ドキュメントとコードを同時に更新することで、後から実装意図を追えるようにする。
