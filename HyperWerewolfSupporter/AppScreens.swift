@@ -237,6 +237,8 @@ struct DiscussionScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
     @State private var isEnding = false
+    // 親画面がペインの開閉状態を共有し、表示中の対戦終了を防ぐ。
+    @State private var coEditorID: UUID?
     let onEnd: () -> Void
 
     /// 議論画面の寿命に対応する ViewModel を生成する。
@@ -250,18 +252,19 @@ struct DiscussionScreen: View {
 
     /// 議論画面と終了ボタンを構成し、画面の表示状態・Scene の状態に合わせてタイマーの表示更新を切り替える。
     var body: some View {
-        DiscussionView(viewModel: viewModel)
+        DiscussionView(viewModel: viewModel, coEditorID: $coEditorID)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible, for: .navigationBar)
             .navigationBarBackButtonHidden(true)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("終了") {
-                        guard !isEnding else { return }
+                        guard !isEnding, coEditorID == nil else { return }
                         isEnding = true
                         viewModel.endGame()
                         onEnd()
                     }
+                    .disabled(coEditorID != nil)
                     .accessibilityIdentifier("discussion.end")
                 }
             }

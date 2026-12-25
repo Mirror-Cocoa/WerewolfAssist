@@ -5,6 +5,7 @@ import Combine
 @main
 @MainActor
 struct DiscussionViewModelSmokeTests {
+    /// モデルとViewModelの主要操作・可変結果表・タイマーを手動スモーク用に確認する。
     static func main() {
         var registry = PlayerRegistry()
         for name in ["A", "B", "C", "D", "E", "F"] {
@@ -25,14 +26,14 @@ struct DiscussionViewModelSmokeTests {
         model.selectAction(.white)
         precondition(model.roleInput.action == .co)
         for id in ids.prefix(3) { precondition(model.tapSeat(id) == .updated) }
-        precondition(model.tapSeat(ids[3]) == .resultLimit)
+        precondition(model.tapSeat(ids[3]) == .updated)
         precondition(model.resultsEnabled)
         model.selectAction(.white)
-        precondition(model.canDrag(from: ids[0]) && !model.canDrag(from: ids[3]))
+        precondition(model.canDrag(from: ids[0]) && !model.canDrag(from: ids[4]))
         precondition(!model.dropFortune(from: ids[0], to: ids[0]))
-        precondition(!model.dropFortune(from: ids[3], to: ids[0]))
+        precondition(!model.dropFortune(from: ids[4], to: ids[0]))
         precondition(model.dropFortune(from: ids[0], to: ids[3]))
-        precondition(model.presentation.resultCells.contains(.init(row: 2, column: 2, text: "白")))
+        precondition(model.presentation.resultRows.first { $0.id == .claimant(.fortune, ids[0]) }?.values[2] == "白")
         model.selectRole(.spirit)
         precondition(model.tapSeat(ids[1]) == .updated)
         model.selectAction(.black)
@@ -80,15 +81,20 @@ struct DiscussionViewModelSmokeTests {
         model.requestDay(3)
         precondition(model.currentDay == 3 && model.dayPicker == nil)
 
-        // 11行、31論理列、結合セル。既存結果を上書きせず射影する。
-        let grid = DiscussionGridProjection(cells: model.presentation.resultCells)
-        precondition(grid.rows.count == 11)
-        precondition(grid.rows.allSatisfy { $0.reduce(0) { $0 + $1.span } == 31 })
-        precondition(grid.rows[0][1] == .init(column: 1, span: 2, text: "1日目"))
-        precondition(grid.rows[9][1] == .init(column: 1, span: 2, text: "D"))
-        precondition(grid.rows[10][1].text == "-" && grid.rows[10][2].text == "-")
-        precondition(grid.rows[10][3].text == "C" && grid.rows[10][4].text == "E")
-        precondition(grid.rows[2][1].text == "D" && grid.rows[2][2].text == "白")
+        // 動的な行、31論理列、結合セル。行IDから参照する。
+        let grid = DiscussionGridProjection(rows: model.presentation.resultRows)
+        precondition(grid.rows.count == 10)
+        precondition(grid.rows.allSatisfy { $0.cells.reduce(0) { $0 + $1.span } == 31 })
+        /// 画面上の行番号ではなく行IDでセルを取り出す。
+        func cell(_ id: DiscussionResultRowID, _ column: Int) -> DiscussionGridCell? {
+            grid.rows.first { $0.id == id }?.cells.first { $0.column == column }
+        }
+        precondition(cell(.days, 1) == .init(column: 1, span: 2, text: "1日目"))
+        precondition(cell(.hang, 1) == .init(column: 1, span: 2, text: "D"))
+        precondition(cell(.killed, 1)?.text == "-" && cell(.killed, 2)?.text == "-")
+        precondition(cell(.killed, 3)?.text == "C" && cell(.killed, 4)?.text == "E")
+        precondition(cell(.claimant(.fortune, ids[0]), 1)?.text == "D")
+        precondition(cell(.claimant(.fortune, ids[0]), 2)?.text == "白")
 
         // レイアウト内の座席・死亡/役職欄、およびドラッグのヒットテスト。
         for count in 4...16 {

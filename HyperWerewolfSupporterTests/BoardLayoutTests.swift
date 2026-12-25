@@ -3,6 +3,15 @@ import Foundation
 @testable import HyperWerewolfSupporter
 
 final class BoardLayoutTests: XCTestCase {
+    /// 広い画面でもペインが固定幅を維持し、狭い画面では利用可能幅を超えないことを検証する。
+    func testCOInspectorWidthFitsAvailableSpaceWithoutGrowing() {
+        XCTAssertEqual(DiscussionInspectorLayout.width(in: 850), 350)
+        XCTAssertEqual(DiscussionInspectorLayout.width(in: 450), 350)
+        XCTAssertEqual(DiscussionInspectorLayout.width(in: 320), 320)
+        XCTAssertEqual(DiscussionInspectorLayout.width(in: 0), 0)
+        XCTAssertEqual(DiscussionInspectorLayout.width(in: -10), 0)
+    }
+
     func testSeatFramesSupportFourThroughSixteenPlayersWithoutOverlap() throws {
         let boards = [CGRect(x: 0, y: 0, width: 280, height: 210),
                       CGRect(x: 17, y: 29, width: 123.5, height: 92.625),

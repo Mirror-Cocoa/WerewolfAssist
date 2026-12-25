@@ -3,6 +3,7 @@ import Foundation
 @testable import HyperWerewolfSupporter
 
 final class DiscussionViewModelTests: XCTestCase {
+    /// 4人以上のCO登録と、許可されない占いドラッグ・結果表の更新を検証する。
     func testCOAndFortuneDragRulesUpdatePresentation() async throws {
         try await MainActor.run {
             let session = try TestFixtures.session()
@@ -14,15 +15,15 @@ final class DiscussionViewModelTests: XCTestCase {
             model.selectAction(.white)
             XCTAssertEqual(model.roleInput.action, .co)
             for id in ids.prefix(3) { XCTAssertEqual(model.tapSeat(id), .updated) }
-            XCTAssertEqual(model.tapSeat(ids[3]), .resultLimit)
+            XCTAssertEqual(model.tapSeat(ids[3]), .updated)
             XCTAssertTrue(model.resultsEnabled)
             model.selectAction(.white)
             XCTAssertTrue(model.canDrag(from: ids[0]))
-            XCTAssertFalse(model.canDrag(from: ids[3]))
+            XCTAssertFalse(model.canDrag(from: ids[4]))
             XCTAssertFalse(model.dropFortune(from: ids[0], to: ids[0]))
-            XCTAssertFalse(model.dropFortune(from: ids[3], to: ids[0]))
+            XCTAssertFalse(model.dropFortune(from: ids[4], to: ids[0]))
             XCTAssertTrue(model.dropFortune(from: ids[0], to: ids[3]))
-            XCTAssertTrue(model.presentation.resultCells.contains(.init(row: 2, column: 2, text: "白")))
+            XCTAssertEqual(model.presentation.resultRows.first { $0.id == .claimant(.fortune, ids[0]) }?.values[2], "白")
         }
     }
 
@@ -57,6 +58,7 @@ final class DiscussionViewModelTests: XCTestCase {
         }
     }
 
+    /// 日付・死亡情報と意味を持つ行IDから生成した結合セルの整合性を検証する。
     func testAdvanceDayPosthumousResultsAndGridProjection() async throws {
         try await MainActor.run {
             let session = try TestFixtures.session()
@@ -93,21 +95,83 @@ final class DiscussionViewModelTests: XCTestCase {
             model.requestDay(3)
             XCTAssertEqual(model.currentDay, 3)
             XCTAssertNil(model.dayPicker)
-            let grid = DiscussionGridProjection(cells: model.presentation.resultCells)
-            XCTAssertEqual(grid.rows.count, 11)
-            XCTAssertTrue(grid.rows.allSatisfy { $0.reduce(0) { $0 + $1.span } == 31 })
-            func cell(_ row: Int, _ column: Int) throws -> DiscussionGridCell {
-                let cells = try XCTUnwrap(grid.rows.indices.contains(row) ? grid.rows[row] : nil)
+            let grid = DiscussionGridProjection(rows: model.presentation.resultRows)
+            XCTAssertEqual(grid.rows.map { $0.id }, [.days, .roleHeader(.fortune),
+                .claimant(.fortune, ids[0]), .roleHeader(.spirit), .claimant(.spirit, ids[1]), .hang, .killed])
+            XCTAssertTrue(grid.rows.allSatisfy { $0.cells.reduce(0) { $0 + $1.span } == 31 })
+            /// 行の意味と列からセルを参照し、CO人数に依存しない確認を行う。
+            func cell(_ row: DiscussionResultRowID, _ column: Int) throws -> DiscussionGridCell {
+                let cells = try XCTUnwrap(grid.rows.first { $0.id == row }?.cells)
                 return try XCTUnwrap(cells.first(where: { $0.column == column }))
             }
-            XCTAssertEqual(try cell(0, 1), .init(column: 1, span: 2, text: "1日目"))
-            XCTAssertEqual(try cell(9, 1), .init(column: 1, span: 2, text: "D"))
-            XCTAssertEqual(try cell(10, 1).text, "-")
-            XCTAssertEqual(try cell(10, 2).text, "-")
-            XCTAssertEqual(try cell(10, 3).text, "C")
-            XCTAssertEqual(try cell(10, 4).text, "E")
-            XCTAssertEqual(try cell(2, 1).text, "D")
-            XCTAssertEqual(try cell(2, 2).text, "白")
+            XCTAssertEqual(try cell(.days, 1), .init(column: 1, span: 2, text: "1日目"))
+            XCTAssertEqual(try cell(.hang, 1), .init(column: 1, span: 2, text: "D"))
+            XCTAssertEqual(try cell(.killed, 1).text, "-")
+            XCTAssertEqual(try cell(.killed, 2).text, "-")
+            XCTAssertEqual(try cell(.killed, 3).text, "C")
+            XCTAssertEqual(try cell(.killed, 4).text, "E")
+            XCTAssertEqual(try cell(.claimant(.fortune, ids[0]), 1).text, "D")
+            XCTAssertEqual(try cell(.claimant(.fortune, ids[0]), 2).text, "白")
+        }
+    }
+
+    /// 撤回・再CO・削除で画面と操作可否が同期し、多人数でも表の行が衝突しないことを検証する。
+    func testDynamicResultRowsAndCOManagement() async throws {
+        try await MainActor.run {
+            let session = try TestFixtures.session(names: (1...16).map { "参加者\($0)" })
+            let ids = session.state.players.map { $0.id }
+            let model = DiscussionViewModel(session: session)
+            let a = ids[0], b = ids[1]
+            XCTAssertEqual(model.presentation.resultRows.count, 5)
+            model.selectRole(.fortune)
+            for id in ids { XCTAssertEqual(model.tapSeat(id), .updated) }
+            model.selectAction(.white)
+            XCTAssertTrue(model.dropFortune(from: a, to: b))
+            XCTAssertTrue(model.withdrawCO(playerID: a, role: .fortune))
+            XCTAssertFalse(model.canDrag(from: a))
+            XCTAssertFalse(model.dropFortune(from: a, to: b))
+            let rowID = DiscussionResultRowID.claimant(.fortune, a)
+            let retained = try XCTUnwrap(model.presentation.resultRows.first { $0.id == rowID })
+            XCTAssertTrue(retained.isWithdrawn)
+            XCTAssertEqual(retained.status, "撤回・1日目")
+            XCTAssertEqual(retained.values[2], "白")
+            XCTAssertEqual(model.presentation.seats.first { $0.id == a }?.withdrawnRoles, [.fortune])
+            XCTAssertTrue(model.presentation.seats.first { $0.id == b }?.resultSummary.contains("(撤)") == true)
+            model.selectRole(.spirit)
+            for id in ids { XCTAssertEqual(model.tapSeat(id), .updated) }
+            let grid = DiscussionGridProjection(rows: model.presentation.resultRows)
+            XCTAssertEqual(grid.rows.count, 37) // 5固定種別行 + 16占い + 16霊能
+            XCTAssertEqual(Set(grid.rows.map { $0.id }).count, 37)
+            XCTAssertTrue(grid.rows.allSatisfy { $0.cells.reduce(0) { $0 + $1.span } == 31 })
+            XCTAssertEqual(grid.rows.suffix(2).map { $0.id }, [.hang, .killed])
+            XCTAssertTrue(model.reactivateCO(playerID: a, role: .fortune))
+            XCTAssertEqual(model.presentation.resultRows.first { $0.id == rowID }?.status, "再CO")
+            XCTAssertEqual(model.presentation.resultRows.first { $0.id == rowID }?.values[2], "白")
+            XCTAssertTrue(model.deleteCO(playerID: a, role: .fortune))
+            XCTAssertFalse(model.presentation.resultRows.contains { $0.id == rowID })
+            XCTAssertTrue(model.presentation.resultRows.contains { $0.id == .claimant(.spirit, a) })
+            XCTAssertEqual(model.presentation.resultRows.count, 36)
+        }
+    }
+
+    /// 最後の現役COを撤回すると結果モードが解除され、日付選択中の管理操作は拒否される。
+    func testWithdrawalDisablesLastClaimantAndBlocksWhileDayPickerIsOpen() async throws {
+        try await MainActor.run {
+            let session = try TestFixtures.session()
+            let id = try XCTUnwrap(session.state.players.first?.id)
+            let model = DiscussionViewModel(session: session)
+            model.selectRole(.fortune)
+            XCTAssertEqual(model.tapSeat(id), .updated)
+            model.selectAction(.white)
+            model.requestDay(2)
+            XCTAssertFalse(model.withdrawCO(playerID: id, role: .fortune))
+            XCTAssertFalse(model.deleteCO(playerID: id, role: .fortune))
+            model.cancelDayPicker()
+            XCTAssertTrue(model.withdrawCO(playerID: id, role: .fortune))
+            XCTAssertFalse(model.resultsEnabled)
+            XCTAssertEqual(model.roleInput.action, .co)
+            XCTAssertTrue(model.reactivateCO(playerID: id, role: .fortune))
+            XCTAssertTrue(model.resultsEnabled)
         }
     }
 

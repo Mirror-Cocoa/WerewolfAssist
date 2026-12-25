@@ -3,44 +3,96 @@ import SwiftUI
 @MainActor
 struct DiscussionView: View {
     @ObservedObject var viewModel: DiscussionViewModel
-    @State private var showResultLimit = false
+    @Binding var coEditorID: UUID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// 画面の縦横と幅に応じて盤面・操作欄・結果表を配置し、吊り噛み入力のシートや上限警告を表示する。
+    /// 議論画面を従来の領域に描画し、CO管理は右側から重なるペインとして表示する。
+    /// overlay は背後のサイズ決定に参加しないため、座席や結果表が縮んだり再配置されたりしない。
     var body: some View {
         GeometryReader { geometry in
-            if geometry.size.width >= 440 && geometry.size.width >= geometry.size.height {
-                HStack(spacing: 8) {
-                    board
-                        .frame(width: max(0, (geometry.size.width - 24) * 0.50))
-                    controls
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+            discussionContent(size: geometry.size)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(coEditorID == nil)
+                .accessibilityHidden(coEditorID != nil)
+                .overlay(alignment: .trailing) {
+                    coManagementOverlay(availableWidth: geometry.size.width)
                 }
-                .padding(8)
-            } else {
-                VStack(spacing: 8) {
-                    board
-                        .frame(height: max(0, (geometry.size.height - 24) * 0.44))
-                    controls
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .padding(8)
-            }
         }
         .background(Color.white)
         .sheet(isPresented: Binding(get: { viewModel.dayPicker != nil },
                                     set: { if !$0 { viewModel.cancelDayPicker() } })) {
             DiscussionDayPickerHost(viewModel: viewModel)
         }
-        .alert("結果表の上限", isPresented: $showResultLimit) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("占い・霊能COはそれぞれ3人まで登録できます。")
+    }
+
+    /// 画面の縦横と幅に応じて盤面・操作欄を配置する。ペインの状態はサイズ計算に使わない。
+    @ViewBuilder
+    private func discussionContent(size: CGSize) -> some View {
+        if size.width >= 440 && size.width >= size.height {
+            HStack(spacing: 8) {
+                board
+                    .frame(width: max(0, (size.width - 24) * 0.50))
+                controls
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .padding(8)
+        } else {
+            VStack(spacing: 8) {
+                board
+                    .frame(height: max(0, (size.height - 24) * 0.44))
+                controls
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .padding(8)
         }
     }
 
-    /// 座席のゲーム状態を表示する盤面。結果表の上限を超えた場合は警告表示を要求する。
+    /// 右端に管理ペインを重ねる。背後は表示したまま誤入力を防止し、完了でのみ閉じる。
+    /// 画面が狭いときだけペイン自身を縮め、開閉時のアニメーションは軽減設定を尊重する。
+    private func coManagementOverlay(availableWidth: CGFloat) -> some View {
+        ZStack(alignment: .trailing) {
+            if let playerID = coEditorID {
+                Color.black.opacity(0.06)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+
+                COManagementPane(viewModel: viewModel, playerID: playerID, onDone: {
+                    setCOEditor(nil)
+                })
+                .frame(width: DiscussionInspectorLayout.width(in: availableWidth))
+                .frame(maxHeight: .infinity)
+                .background(Color(uiColor: .systemBackground))
+                .overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(Color(uiColor: .separator))
+                        .frame(width: 1)
+                        .accessibilityHidden(true)
+                }
+                .shadow(color: .black.opacity(0.15), radius: 8, x: -3, y: 0)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("co.pane")
+                .id(playerID)
+                .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .allowsHitTesting(coEditorID != nil)
+    }
+
+    /// 座席のゲーム状態を表示し、長押しで指定参加者のCO管理を開く。
     private var board: some View {
-        DiscussionBoardView(viewModel: viewModel, onResultLimit: { showResultLimit = true })
+        DiscussionBoardView(viewModel: viewModel, onManageCO: { id in
+            guard viewModel.dayPicker == nil, !viewModel.claims(for: id).isEmpty else { return }
+            setCOEditor(id)
+        })
+    }
+
+    /// 選択参加者を切り替える唯一の経路。モデルや対戦の時間管理には影響させない。
+    private func setCOEditor(_ playerID: UUID?) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+            coEditorID = playerID
+        }
     }
 
     /// タイマー・日付・役職・入力操作と結果表を配置する。狭い画面でも操作部をスクロールできる構成にする。
@@ -60,7 +112,7 @@ struct DiscussionView: View {
                 .frame(height: min(viewModel.roleInput.role == .none ? 112 : 150,
                                    max(0, geometry.size.height * 0.70)))
                 DiscussionResultTableView(grid: DiscussionGridProjection(
-                    cells: viewModel.presentation.resultCells
+                    rows: viewModel.presentation.resultRows
                 ))
                 .equatable()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -122,6 +174,7 @@ struct DiscussionView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(DiscussionRoleStyle.name(role))
+                .accessibilityIdentifier("discussion.role.\(role)")
                 .accessibilityAddTraits(role == viewModel.roleInput.role ? .isSelected : [])
             }
         }
@@ -148,6 +201,7 @@ struct DiscussionView: View {
                 .buttonStyle(.plain)
                 .disabled(!enabled)
                 .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("discussion.action.\(action.rawValue)")
             }
         }
     }
@@ -216,5 +270,146 @@ private struct DiscussionDayPickerView: View {
         }
         .pickerStyle(.menu)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+
+@MainActor
+private struct COManagementPane: View {
+    @ObservedObject var viewModel: DiscussionViewModel
+    let playerID: UUID
+    let onDone: () -> Void
+    @State private var pendingDelete: Role?
+    @State private var showDeleteConfirmation = false
+    @State private var showError = false
+
+    /// 完了ボタンを固定し、役職ごとの操作と履歴だけを縦スクロールできるようにする。
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    let claims = viewModel.claims(for: playerID)
+                    ForEach(claims, id: \.role) { claim in
+                        claimSection(claim)
+                    }
+                    if claims.isEmpty {
+                        Text("登録されたCOはありません。")
+                            .foregroundColor(.secondary)
+                            .padding(.vertical, 12)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityIdentifier("co.content")
+            .background(Color(uiColor: .systemGroupedBackground))
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .alert("誤登録を削除しますか？", isPresented: $showDeleteConfirmation) {
+            Button("削除", role: .destructive) {
+                if let role = pendingDelete {
+                    applyChange(viewModel.deleteCO(playerID: playerID, role: role))
+                }
+                pendingDelete = nil
+            }
+            Button("キャンセル", role: .cancel) { pendingDelete = nil }
+        } message: {
+            Text("この役職のCO履歴と、その人がこの役職で入力した全日分の結果を削除します。他の役職・判定者の結果は保持されます。")
+        }
+        .alert("変更できません", isPresented: $showError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("有効なCOは1人につき2役職までです。現在のCO状態を確認してください。")
+        }
+    }
+
+    /// 長い名前でも完了ボタンが押せる固定ヘッダーを構成する。
+    private var header: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text(viewModel.name(of: playerID) + " のCO管理")
+                .font(.headline)
+                .lineLimit(2)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("完了", action: onDone)
+                .buttonStyle(.borderedProminent)
+                .fixedSize()
+                .accessibilityIdentifier("co.done")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+
+    /// 役職ごとのCO状態、操作、宣言・撤回履歴を一つのカードとして表示する。
+    private func claimSection(_ claim: RoleCO) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                DiscussionRoleBadge(role: claim.role)
+                    .frame(width: 25, height: 25)
+                    .accessibilityHidden(true)
+                Text(DiscussionRoleStyle.name(claim.role) + (claim.isActive ? "・CO中" : "・撤回済み"))
+                    .font(.subheadline.weight(.semibold))
+            }
+            if claim.isActive {
+                Button {
+                    applyChange(viewModel.withdrawCO(playerID: playerID, role: claim.role))
+                } label: {
+                    Text("COを撤回する")
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("co.withdraw.\(claim.role)")
+            } else {
+                Button {
+                    applyChange(viewModel.reactivateCO(playerID: playerID, role: claim.role))
+                } label: {
+                    Text("再COする")
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("co.reactivate.\(claim.role)")
+            }
+            Button(role: .destructive) {
+                pendingDelete = claim.role
+                showDeleteConfirmation = true
+            } label: {
+                Text("誤登録として削除する")
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.bordered)
+            .tint(.red)
+            .accessibilityIdentifier("co.delete.\(claim.role)")
+
+            if let history = claim.history, !history.isEmpty {
+                Text(history.map { "\($0.day)日目：\($0.isActive ? "CO" : "撤回")" }.joined(separator: " → "))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(claim.isActive ? "撤回しても過去の結果は保持されます。" :
+                "撤回済みの結果を確認できます。再COすると結果入力ができます。")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("co.note.\(claim.role)")
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    /// モデルが操作を拒否した場合にのみ警告を出し、元の状態を表示する。
+    private func applyChange(_ accepted: Bool) {
+        if !accepted { showError = true }
     }
 }
