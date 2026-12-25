@@ -20,13 +20,6 @@
 		39673548217F5FDE00D05D81 /* TableDrawUtil.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39673547217F5FDE00D05D81 /* TableDrawUtil.swift */; };
 		3967354A2184197500D05D81 /* sozai_cman_jp_20181027123932.gif in Resources */ = {isa = PBXBuildFile; fileRef = 396735492184197500D05D81 /* sozai_cman_jp_20181027123932.gif */; };
 		39CCFB3621D252960085151E /* AlertPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39CCFB3521D252960085151E /* AlertPickerView.swift */; };
-		D15C05510000000000000014 /* DiscussionPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C0551000000000000000A /* DiscussionPresentation.swift */; };
-		D15C05510000000000000015 /* DiscussionInteraction.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C0551000000000000000B /* DiscussionInteraction.swift */; };
-		D15C05510000000000000016 /* DiscussionRenderers.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C0551000000000000000C /* DiscussionRenderers.swift */; };
-		D15C05510000000000000017 /* DiscussionTimerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C0551000000000000000D /* DiscussionTimerController.swift */; };
-		D15C20260000000000000011 /* DiscussionViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C20260000000000000001 /* DiscussionViewModel.swift */; };
-		D15C20260000000000000012 /* DiscussionViewLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C20260000000000000002 /* DiscussionViewLayout.swift */; };
-		D15C20260000000000000013 /* DiscussionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C20260000000000000003 /* DiscussionView.swift */; };
 		A91C15000000000000000004 /* ParticipantRegistrationViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C15000000000000000002 /* ParticipantRegistrationViewModel.swift */; };
 		A91C15000000000000000005 /* ParticipantRegistrationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C15000000000000000003 /* ParticipantRegistrationView.swift */; };
 		A91C16000000000000000004 /* TitleRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C16000000000000000002 /* TitleRoute.swift */; };
@@ -43,6 +36,13 @@
 		A91C180000000000000000CF /* DiscussionInputTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C1800000000000000006B /* DiscussionInputTests.swift */; };
 		A91C180000000000000000D0 /* DiscussionViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C1800000000000000006C /* DiscussionViewModelTests.swift */; };
 		A91C180000000000000000D1 /* BoardLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C1800000000000000006D /* BoardLayoutTests.swift */; };
+		D15C05510000000000000014 /* DiscussionPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C0551000000000000000A /* DiscussionPresentation.swift */; };
+		D15C05510000000000000015 /* DiscussionInteraction.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C0551000000000000000B /* DiscussionInteraction.swift */; };
+		D15C05510000000000000016 /* DiscussionRenderers.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C0551000000000000000C /* DiscussionRenderers.swift */; };
+		D15C05510000000000000017 /* DiscussionTimerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C0551000000000000000D /* DiscussionTimerController.swift */; };
+		D15C20260000000000000011 /* DiscussionViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C20260000000000000001 /* DiscussionViewModel.swift */; };
+		D15C20260000000000000012 /* DiscussionViewLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C20260000000000000002 /* DiscussionViewLayout.swift */; };
+		D15C20260000000000000013 /* DiscussionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C20260000000000000003 /* DiscussionView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -83,13 +83,6 @@
 		39673547217F5FDE00D05D81 /* TableDrawUtil.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TableDrawUtil.swift; sourceTree = "<group>"; };
 		396735492184197500D05D81 /* sozai_cman_jp_20181027123932.gif */ = {isa = PBXFileReference; lastKnownFileType = image.gif; path = sozai_cman_jp_20181027123932.gif; sourceTree = "<group>"; };
 		39CCFB3521D252960085151E /* AlertPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertPickerView.swift; sourceTree = "<group>"; };
-		D15C0551000000000000000A /* DiscussionPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionPresentation.swift; sourceTree = "<group>"; };
-		D15C0551000000000000000B /* DiscussionInteraction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionInteraction.swift; sourceTree = "<group>"; };
-		D15C0551000000000000000C /* DiscussionRenderers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionRenderers.swift; sourceTree = "<group>"; };
-		D15C0551000000000000000D /* DiscussionTimerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionTimerController.swift; sourceTree = "<group>"; };
-		D15C20260000000000000001 /* DiscussionViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionViewModel.swift; sourceTree = "<group>"; };
-		D15C20260000000000000002 /* DiscussionViewLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionViewLayout.swift; sourceTree = "<group>"; };
-		D15C20260000000000000003 /* DiscussionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionView.swift; sourceTree = "<group>"; };
 		A91C15000000000000000002 /* ParticipantRegistrationViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParticipantRegistrationViewModel.swift; sourceTree = "<group>"; };
 		A91C15000000000000000003 /* ParticipantRegistrationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParticipantRegistrationView.swift; sourceTree = "<group>"; };
 		A91C16000000000000000002 /* TitleRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TitleRoute.swift; sourceTree = "<group>"; };
@@ -107,6 +100,13 @@
 		A91C1800000000000000006B /* DiscussionInputTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionInputTests.swift; sourceTree = "<group>"; };
 		A91C1800000000000000006C /* DiscussionViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionViewModelTests.swift; sourceTree = "<group>"; };
 		A91C1800000000000000006D /* BoardLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardLayoutTests.swift; sourceTree = "<group>"; };
+		D15C0551000000000000000A /* DiscussionPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionPresentation.swift; sourceTree = "<group>"; };
+		D15C0551000000000000000B /* DiscussionInteraction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionInteraction.swift; sourceTree = "<group>"; };
+		D15C0551000000000000000C /* DiscussionRenderers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionRenderers.swift; sourceTree = "<group>"; };
+		D15C0551000000000000000D /* DiscussionTimerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionTimerController.swift; sourceTree = "<group>"; };
+		D15C20260000000000000001 /* DiscussionViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionViewModel.swift; sourceTree = "<group>"; };
+		D15C20260000000000000002 /* DiscussionViewLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionViewLayout.swift; sourceTree = "<group>"; };
+		D15C20260000000000000003 /* DiscussionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -186,20 +186,6 @@
 			path = Resources;
 			sourceTree = "<group>";
 		};
-		D15C05510000000000000001 /* Discussion */ = {
-			isa = PBXGroup;
-			children = (
-				D15C0551000000000000000A /* DiscussionPresentation.swift */,
-				D15C0551000000000000000B /* DiscussionInteraction.swift */,
-				D15C0551000000000000000C /* DiscussionRenderers.swift */,
-				D15C0551000000000000000D /* DiscussionTimerController.swift */,
-				D15C20260000000000000001 /* DiscussionViewModel.swift */,
-				D15C20260000000000000002 /* DiscussionViewLayout.swift */,
-				D15C20260000000000000003 /* DiscussionView.swift */,
-			);
-			path = Discussion;
-			sourceTree = "<group>";
-		};
 		A91C15000000000000000001 /* ParticipantRegistration */ = {
 			isa = PBXGroup;
 			children = (
@@ -242,6 +228,20 @@
 				A91C1800000000000000006D /* BoardLayoutTests.swift */,
 			);
 			path = HyperWerewolfSupporterTests;
+			sourceTree = "<group>";
+		};
+		D15C05510000000000000001 /* Discussion */ = {
+			isa = PBXGroup;
+			children = (
+				D15C0551000000000000000A /* DiscussionPresentation.swift */,
+				D15C0551000000000000000B /* DiscussionInteraction.swift */,
+				D15C0551000000000000000C /* DiscussionRenderers.swift */,
+				D15C0551000000000000000D /* DiscussionTimerController.swift */,
+				D15C20260000000000000001 /* DiscussionViewModel.swift */,
+				D15C20260000000000000002 /* DiscussionViewLayout.swift */,
+				D15C20260000000000000003 /* DiscussionView.swift */,
+			);
+			path = Discussion;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -294,15 +294,15 @@
 				LastUpgradeCheck = 2730;
 				ORGANIZATIONNAME = mycompany;
 				TargetAttributes = {
-					A91C18000000000000000001 = {
-						CreatedOnToolsVersion = 27.3;
-						ProvisioningStyle = Automatic;
-						TestTargetID = 3954099820E273650067E806;
-					};
 					3954099820E273650067E806 = {
 						CreatedOnToolsVersion = 9.2;
 						LastSwiftMigration = 1010;
 						ProvisioningStyle = Automatic;
+					};
+					A91C18000000000000000001 = {
+						CreatedOnToolsVersion = 27.3;
+						ProvisioningStyle = Automatic;
+						TestTargetID = 3954099820E273650067E806;
 					};
 				};
 			};
@@ -475,7 +475,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
@@ -530,7 +530,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
@@ -546,7 +546,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = YJ8UKHNRL9;
 				INFOPLIST_FILE = HyperWerewolfSupporter/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -565,7 +565,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = YJ8UKHNRL9;
 				INFOPLIST_FILE = HyperWerewolfSupporter/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -584,7 +584,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = YJ8UKHNRL9;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -605,7 +605,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = YJ8UKHNRL9;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
