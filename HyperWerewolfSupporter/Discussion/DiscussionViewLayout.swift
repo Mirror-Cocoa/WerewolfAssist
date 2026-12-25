@@ -10,6 +10,53 @@ enum DiscussionInspectorLayout {
     }
 }
 
+/// Safe Area とフッターを除いた利用可能領域から、盤面と情報欄の寸法を決定する。
+/// CO人数・日付・選択役職は入力にしないため、対戦中の操作で盤面が移動しない。
+struct DiscussionDashboardLayout: Equatable {
+    static let spacing: CGFloat = 8
+    static let preferredControlsHeight: CGFloat = 140
+
+    let sideBySide: Bool
+    let sectionSpacing: CGFloat
+    let detailsSpacing: CGFloat
+    let boardSize: CGSize
+    let detailsSize: CGSize
+    let controlsHeight: CGFloat
+    let resultsHeight: CGFloat
+
+    /// 縦長では机を上、横長で十分な幅がある場合は机を左に配置する。
+    /// 操作欄の高さを必要に応じて縮め、結果表のスクロール領域も確保する。
+    init(size: CGSize) {
+        let width = max(0, size.width)
+        let height = max(0, size.height)
+        let wide = width >= 440 && width >= height
+        sideBySide = wide
+        // 画面が非常に狭い場合でも負のフレーム寸法を作らない。
+        let gap = min(Self.spacing, wide ? width : height)
+        sectionSpacing = gap
+        let minimumResults = min(108, height * 0.22)
+        if wide {
+            let boardWidth = (width - gap) * 0.5
+            boardSize = CGSize(width: boardWidth, height: height)
+            detailsSize = CGSize(width: width - gap - boardWidth, height: height)
+        } else {
+            // 机そのものは BoardLayout の4:3。外側の状態表示用余白も確保する。
+            let preferredBoardHeight = width * 0.90
+            let reserveControls = min(Self.preferredControlsHeight, height * 0.30)
+            let reserveGap = min(Self.spacing, max(0, height - gap))
+            let availableBoardHeight = max(0, height - gap - reserveControls - minimumResults - reserveGap)
+            let boardHeight = min(preferredBoardHeight, availableBoardHeight)
+            boardSize = CGSize(width: width, height: boardHeight)
+            detailsSize = CGSize(width: width, height: max(0, height - gap - boardHeight))
+        }
+        let detailsGap = min(Self.spacing, detailsSize.height)
+        detailsSpacing = detailsGap
+        controlsHeight = min(Self.preferredControlsHeight,
+                             max(0, detailsSize.height - minimumResults - detailsGap))
+        resultsHeight = max(0, detailsSize.height - controlsHeight - detailsGap)
+    }
+}
+
 struct DiscussionBoardSlot: Identifiable {
     let id: UUID
     let frame: CGRect

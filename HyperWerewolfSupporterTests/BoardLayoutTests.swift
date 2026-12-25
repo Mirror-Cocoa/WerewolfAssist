@@ -12,6 +12,80 @@ final class BoardLayoutTests: XCTestCase {
         XCTAssertEqual(DiscussionInspectorLayout.width(in: -10), 0)
     }
 
+    /// iPhoneの縦長領域では上下、iPad・iPhoneの横長領域では左右に分かれ、結果欄が残ることを確認する。
+    func testDashboardChoosesPortraitAndLandscapeLayouts() {
+        let portraitSize = CGSize(width: 374, height: 624)
+        let portrait = DiscussionDashboardLayout(size: portraitSize)
+        XCTAssertFalse(portrait.sideBySide)
+        XCTAssertEqual(portrait.boardSize.width, portraitSize.width)
+        XCTAssertEqual(portrait.boardSize.height + portrait.sectionSpacing + portrait.detailsSize.height,
+                       portraitSize.height, accuracy: 0.001)
+        XCTAssertGreaterThan(portrait.resultsHeight, 0)
+
+        for size in [CGSize(width: 1050, height: 680), CGSize(width: 760, height: 210)] {
+            let wide = DiscussionDashboardLayout(size: size)
+            XCTAssertTrue(wide.sideBySide)
+            XCTAssertEqual(wide.boardSize.height, size.height)
+            XCTAssertEqual(wide.boardSize.width + wide.sectionSpacing + wide.detailsSize.width,
+                           size.width, accuracy: 0.001)
+            XCTAssertGreaterThan(wide.resultsHeight, 0)
+        }
+    }
+
+    /// 端末・Split View・回転中の狭い領域でも寸法が負にならず、本体と操作/結果欄が領域に収まること。
+    func testDashboardKeepsControlsAndResultsWithinAvailableSize() {
+        let sizes = [CGSize(width: 304, height: 400), CGSize(width: 414, height: 695),
+                     CGSize(width: 552, height: 144), CGSize(width: 750, height: 950),
+                     CGSize(width: 1180, height: 820), CGSize(width: 140, height: 110),
+                     CGSize(width: 5, height: 5), .zero]
+        for size in sizes {
+            let layout = DiscussionDashboardLayout(size: size)
+            XCTAssertGreaterThanOrEqual(layout.boardSize.width, 0)
+            XCTAssertGreaterThanOrEqual(layout.boardSize.height, 0)
+            XCTAssertGreaterThanOrEqual(layout.detailsSize.width, 0)
+            XCTAssertGreaterThanOrEqual(layout.detailsSize.height, 0)
+            XCTAssertGreaterThanOrEqual(layout.controlsHeight, 0)
+            XCTAssertGreaterThanOrEqual(layout.resultsHeight, 0)
+            XCTAssertEqual(layout.controlsHeight + layout.detailsSpacing + layout.resultsHeight,
+                           layout.detailsSize.height, accuracy: 0.001)
+            XCTAssertLessThanOrEqual(layout.controlsHeight, DiscussionDashboardLayout.preferredControlsHeight)
+            if size.width >= 140 && size.height >= 110 {
+                XCTAssertGreaterThan(layout.boardSize.width, 0)
+                XCTAssertGreaterThan(layout.boardSize.height, 0)
+                XCTAssertGreaterThan(layout.resultsHeight, 0)
+            }
+            if layout.sideBySide {
+                XCTAssertEqual(layout.boardSize.width + layout.sectionSpacing + layout.detailsSize.width,
+                               size.width, accuracy: 0.001)
+            } else {
+                XCTAssertEqual(layout.boardSize.height + layout.sectionSpacing + layout.detailsSize.height,
+                               size.height, accuracy: 0.001)
+            }
+        }
+    }
+
+    /// 4〜16名を縦長/横長の実際の盤面領域に配置しても、机の4:3比率と座席順・ヒット範囲を維持する。
+    func testDashboardBoardPreservesTableAspectRatioAndSeats() {
+        let sizes = [CGSize(width: 304, height: 400), CGSize(width: 374, height: 624),
+                     CGSize(width: 760, height: 210), CGSize(width: 1050, height: 680)]
+        for size in sizes {
+            let dashboard = DiscussionDashboardLayout(size: size)
+            for count in 4...16 {
+                let ids = (0..<count).map { _ in UUID() }
+                let board = DiscussionBoardLayout(size: dashboard.boardSize, ids: ids)
+                let bounds = CGRect(origin: .zero, size: dashboard.boardSize).insetBy(dx: -0.001, dy: -0.001)
+                XCTAssertGreaterThan(board.table.height, 0)
+                XCTAssertEqual(board.table.width, board.table.height * 4 / 3, accuracy: 0.001)
+                XCTAssertEqual(board.slots.map(\.id), ids)
+                for slot in board.slots {
+                    XCTAssertTrue(bounds.contains(slot.frame))
+                    XCTAssertTrue(bounds.contains(slot.statusFrame))
+                    XCTAssertEqual(board.playerID(at: CGPoint(x: slot.frame.midX, y: slot.frame.midY)), slot.id)
+                }
+            }
+        }
+    }
+
     func testSeatFramesSupportFourThroughSixteenPlayersWithoutOverlap() throws {
         let boards = [CGRect(x: 0, y: 0, width: 280, height: 210),
                       CGRect(x: 17, y: 29, width: 123.5, height: 92.625),

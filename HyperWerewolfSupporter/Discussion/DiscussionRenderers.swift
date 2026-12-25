@@ -298,14 +298,15 @@ struct DiscussionResultTableView: View, Equatable {
                                    height: cellHeight)
                             .background(row.isWithdrawn ? Color.gray.opacity(0.15) :
                                          header ? Color(red: 0.95, green: 0.95, blue: 0.98) : Color.white)
-                            .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.75), lineWidth: 1))
+                            .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.25), lineWidth: 0.5))
                         }
                     }
                 }
             }
         }
         .background(Color.white)
-        .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.8), lineWidth: 1))
+        .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.35), lineWidth: 0.5))
         .accessibilityLabel("議論の結果表")
+        .accessibilityIdentifier("discussion.results")
     }
 }
