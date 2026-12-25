@@ -11,7 +11,8 @@ final class DiscussionInputTests: XCTestCase {
 
         var hold = DiscussionSeatTouch(startedAt: start)
         hold.recordMovement(CGSize(width: 3, height: 4))
-        XCTAssertTrue(hold.recognizeLongPress(at: start.advanced(by: .seconds(1))), "押下中に長押しが確定すること")
+        XCTAssertFalse(hold.recognizeLongPress(at: start.advanced(by: .milliseconds(499))), "0.5秒未満では成立しないこと")
+        XCTAssertTrue(hold.recognizeLongPress(at: start.advanced(by: .milliseconds(500))), "押下中に長押しが確定すること")
         XCTAssertFalse(hold.recognizeLongPress(at: start.advanced(by: .seconds(2))), "同じ押下で再度確定しないこと")
         XCTAssertEqual(hold.finish(at: start.advanced(by: .milliseconds(1200)),
                                    translation: CGSize(width: 20, height: 0)), .ignored)
@@ -31,16 +32,16 @@ final class DiscussionInputTests: XCTestCase {
     func testSeatTouchReleaseDoesNotTriggerLongPressAfterDeadline() {
         let start = ContinuousClock().now
         var touch = DiscussionSeatTouch(startedAt: start)
-        XCTAssertEqual(touch.finish(at: start.advanced(by: .seconds(1)), translation: .zero), .ignored)
+        XCTAssertEqual(touch.finish(at: start.advanced(by: .milliseconds(500)), translation: .zero), .ignored)
         XCTAssertFalse(touch.longPressRecognized)
     }
 
-    /// 旧しきい値の0.5秒を超えてから移動してもドラッグになり、1秒未満の解放は長押しにならない。
-    func testSeatTouchAllowsSlowerFortuneDragBeforeOneSecond() {
+    /// 0.5秒未満の解放は通常タップになり、押下中に移動した場合は長押しを成立させない。
+    func testSeatTouchAllowsFortuneDragBeforeHalfSecond() {
         let start = ContinuousClock().now
-        XCTAssertEqual(DiscussionSeatTouch.longPressDuration, .seconds(1))
+        XCTAssertEqual(DiscussionSeatTouch.longPressDuration, .milliseconds(500))
         var shortTouch = DiscussionSeatTouch(startedAt: start)
-        XCTAssertEqual(shortTouch.finish(at: start.advanced(by: .milliseconds(700)), translation: .zero), .tap)
+        XCTAssertEqual(shortTouch.finish(at: start.advanced(by: .milliseconds(300)), translation: .zero), .tap)
         var drag = DiscussionSeatTouch(startedAt: start)
         drag.recordMovement(CGSize(width: 12, height: 0))
         XCTAssertFalse(drag.recognizeLongPress(at: start.advanced(by: .seconds(2))))

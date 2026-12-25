@@ -6,8 +6,8 @@ struct DiscussionSeatTouch {
     enum Outcome: Equatable { case tap, drag, ignored }
 
     static let movementThreshold: CGFloat = 10
-    // 占い入力で指を置いてからドラッグする余裕を確保する。
-    static let longPressDuration: Duration = .seconds(1)
+    // 実機で確認した標準の長押し時間。押下・待機・判定には単調時計を使う。
+    static let longPressDuration: Duration = .milliseconds(500)
 
     let startedAt: ContinuousClock.Instant
     let holdDuration: Duration
