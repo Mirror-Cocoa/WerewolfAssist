@@ -112,8 +112,10 @@ final class GameFlowUITests: XCTestCase {
         let spirit = app.buttons["discussion.role.spirit"]
         let hunter = app.buttons["discussion.role.hunter"]
         let initialFrame = seat.frame
-        for button in [fortune, spirit, hunter] {
+        // アイコンを絵文字に変更しても、読み上げ用の役職名と操作用の識別子を維持する。
+        for (button, roleName) in [(fortune, "占い師"), (spirit, "霊能者"), (hunter, "狩人")] {
             assertHittable(button)
+            waitForLabel(roleName, of: button)
             assertElementWithinScreen(button, in: app)
             XCTAssertGreaterThan(button.frame.minY, initialFrame.maxY, "役職フッターが盤面より下にあること")
         }

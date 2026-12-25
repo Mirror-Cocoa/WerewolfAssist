@@ -270,16 +270,16 @@ private struct DiscussionRoleToolbar: View {
     /// 大きい文字設定でもフッターが画面全体を消費しないよう、必要な範囲で高さを確保する。
     private var itemHeight: CGFloat { min(84, max(56, preferredItemHeight)) }
 
-    /// 役職を文字・色・選択枠で表し、読み上げ時も選択中か判別できるようにする。
+    /// 役職を絵文字・名称・選択枠で表す。読み上げには絵文字ではなく役職名を使用する。
     private func roleButton(_ role: Role) -> some View {
         let selected = role == selectedRole
         return Button { onSelect(role) } label: {
             VStack(spacing: 2) {
-                Text(DiscussionRoleStyle.symbol(role))
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(.black)
+                Text(DiscussionRoleStyle.toolbarIcon(role))
+                    .font(.system(size: 23))
                     .frame(width: 28, height: 28)
                     .background(DiscussionRoleStyle.color(role), in: RoundedRectangle(cornerRadius: 7))
+                    .accessibilityHidden(true)
                 Text(DiscussionRoleStyle.name(role))
                     .font(.caption.weight(selected ? .semibold : .regular))
                     .lineLimit(1)

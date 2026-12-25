@@ -15,6 +15,19 @@ enum DiscussionRoleStyle {
         }
     }
 
+    /// フッター専用の役職アイコン。盤面の短い漢字バッジとは分離し、選択操作を視覚的に識別しやすくする。
+    static func toolbarIcon(_ role: Role) -> String {
+        switch role {
+        case .fortune: return "🔮"
+        case .spirit: return "👻"
+        case .hunter: return "🪓"
+        case .sharer: return "🤝"
+        case .madman: return "🤡"
+        case .werewolf: return "🐺"
+        case .none: return ""
+        }
+    }
+
     static func name(_ role: Role) -> String {
         switch role {
         case .fortune: return "占い師"
