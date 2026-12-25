@@ -9,14 +9,8 @@
 /* Begin PBXBuildFile section */
 		39335B1521FCC10200268CB4 /* 851MkPOP_001.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 39335B1421FCC10000268CB4 /* 851MkPOP_001.ttf */; };
 		393F656E3063F2A3002273EF /* GameModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 393F656D3063F2A3002273EF /* GameModels.swift */; };
-		3954099D20E273650067E806 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3954099C20E273650067E806 /* AppDelegate.swift */; };
-		3954099F20E273650067E806 /* DefaultViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3954099E20E273650067E806 /* DefaultViewController.swift */; };
-		395409A220E273650067E806 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 395409A020E273650067E806 /* Main.storyboard */; };
 		395409A420E273650067E806 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 395409A320E273650067E806 /* Assets.xcassets */; };
 		395409A720E273650067E806 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 395409A520E273650067E806 /* LaunchScreen.storyboard */; };
-		395409B420E692E70067E806 /* InitialisePlayerPositionViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 395409B320E692E70067E806 /* InitialisePlayerPositionViewController.swift */; };
-		395409B620E6944B0067E806 /* PersonListViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 395409B520E6944B0067E806 /* PersonListViewController.swift */; };
-		39673546217333DF00D05D81 /* UnderDiscussionViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39673545217333DF00D05D81 /* UnderDiscussionViewController.swift */; };
 		39673548217F5FDE00D05D81 /* TableDrawUtil.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39673547217F5FDE00D05D81 /* TableDrawUtil.swift */; };
 		3967354A2184197500D05D81 /* sozai_cman_jp_20181027123932.gif in Resources */ = {isa = PBXBuildFile; fileRef = 396735492184197500D05D81 /* sozai_cman_jp_20181027123932.gif */; };
 		39CCFB3621D252960085151E /* AlertPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39CCFB3521D252960085151E /* AlertPickerView.swift */; };
@@ -43,6 +37,10 @@
 		D15C20260000000000000011 /* DiscussionViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C20260000000000000001 /* DiscussionViewModel.swift */; };
 		D15C20260000000000000012 /* DiscussionViewLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C20260000000000000002 /* DiscussionViewLayout.swift */; };
 		D15C20260000000000000013 /* DiscussionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C20260000000000000003 /* DiscussionView.swift */; };
+		A91C19000000000000000011 /* WerewolfAssistApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C19000000000000000001 /* WerewolfAssistApp.swift */; };
+		A91C19000000000000000012 /* AppNavigationModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C19000000000000000002 /* AppNavigationModel.swift */; };
+		A91C19000000000000000013 /* AppScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C19000000000000000003 /* AppScreens.swift */; };
+		A91C19000000000000000014 /* AppNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C19000000000000000004 /* AppNavigationTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -71,15 +69,9 @@
 		39335B1421FCC10000268CB4 /* 851MkPOP_001.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = 851MkPOP_001.ttf; sourceTree = "<group>"; };
 		393F656D3063F2A3002273EF /* GameModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameModels.swift; sourceTree = "<group>"; };
 		3954099920E273650067E806 /* HyperWerewolfSupporter.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HyperWerewolfSupporter.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		3954099C20E273650067E806 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
-		3954099E20E273650067E806 /* DefaultViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultViewController.swift; sourceTree = "<group>"; };
-		395409A120E273650067E806 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
 		395409A320E273650067E806 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		395409A620E273650067E806 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		395409A820E273650067E806 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		395409B320E692E70067E806 /* InitialisePlayerPositionViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InitialisePlayerPositionViewController.swift; sourceTree = "<group>"; };
-		395409B520E6944B0067E806 /* PersonListViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonListViewController.swift; sourceTree = "<group>"; };
-		39673545217333DF00D05D81 /* UnderDiscussionViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnderDiscussionViewController.swift; sourceTree = "<group>"; };
 		39673547217F5FDE00D05D81 /* TableDrawUtil.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TableDrawUtil.swift; sourceTree = "<group>"; };
 		396735492184197500D05D81 /* sozai_cman_jp_20181027123932.gif */ = {isa = PBXFileReference; lastKnownFileType = image.gif; path = sozai_cman_jp_20181027123932.gif; sourceTree = "<group>"; };
 		39CCFB3521D252960085151E /* AlertPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertPickerView.swift; sourceTree = "<group>"; };
@@ -107,6 +99,10 @@
 		D15C20260000000000000001 /* DiscussionViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionViewModel.swift; sourceTree = "<group>"; };
 		D15C20260000000000000002 /* DiscussionViewLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionViewLayout.swift; sourceTree = "<group>"; };
 		D15C20260000000000000003 /* DiscussionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionView.swift; sourceTree = "<group>"; };
+		A91C19000000000000000001 /* WerewolfAssistApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WerewolfAssistApp.swift; sourceTree = "<group>"; };
+		A91C19000000000000000002 /* AppNavigationModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppNavigationModel.swift; sourceTree = "<group>"; };
+		A91C19000000000000000003 /* AppScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppScreens.swift; sourceTree = "<group>"; };
+		A91C19000000000000000004 /* AppNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppNavigationTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -163,13 +159,10 @@
 				A91C16000000000000000001 /* Title */,
 				A91C17000000000000000001 /* PlayerSetup */,
 				39CCFB3521D252960085151E /* AlertPickerView.swift */,
-				3954099C20E273650067E806 /* AppDelegate.swift */,
-				3954099E20E273650067E806 /* DefaultViewController.swift */,
-				395409B320E692E70067E806 /* InitialisePlayerPositionViewController.swift */,
-				39673545217333DF00D05D81 /* UnderDiscussionViewController.swift */,
+				A91C19000000000000000003 /* AppScreens.swift */,
+				A91C19000000000000000002 /* AppNavigationModel.swift */,
+				A91C19000000000000000001 /* WerewolfAssistApp.swift */,
 				39673547217F5FDE00D05D81 /* TableDrawUtil.swift */,
-				395409B520E6944B0067E806 /* PersonListViewController.swift */,
-				395409A020E273650067E806 /* Main.storyboard */,
 				395409A320E273650067E806 /* Assets.xcassets */,
 				395409A520E273650067E806 /* LaunchScreen.storyboard */,
 				395409A820E273650067E806 /* Info.plist */,
@@ -223,6 +216,7 @@
 				A91C18000000000000000068 /* ParticipantRegistrationTests.swift */,
 				A91C18000000000000000069 /* PlayerSetupTests.swift */,
 				A91C1800000000000000006A /* TitleRouteTests.swift */,
+				A91C19000000000000000004 /* AppNavigationTests.swift */,
 				A91C1800000000000000006B /* DiscussionInputTests.swift */,
 				A91C1800000000000000006C /* DiscussionViewModelTests.swift */,
 				A91C1800000000000000006D /* BoardLayoutTests.swift */,
@@ -332,7 +326,6 @@
 			files = (
 				395409A720E273650067E806 /* LaunchScreen.storyboard in Resources */,
 				395409A420E273650067E806 /* Assets.xcassets in Resources */,
-				395409A220E273650067E806 /* Main.storyboard in Resources */,
 				3967354A2184197500D05D81 /* sozai_cman_jp_20181027123932.gif in Resources */,
 				39335B1521FCC10200268CB4 /* 851MkPOP_001.ttf in Resources */,
 			);
@@ -352,13 +345,13 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				3954099F20E273650067E806 /* DefaultViewController.swift in Sources */,
 				A91C16000000000000000004 /* TitleRoute.swift in Sources */,
+				A91C19000000000000000013 /* AppScreens.swift in Sources */,
+				A91C19000000000000000012 /* AppNavigationModel.swift in Sources */,
+				A91C19000000000000000011 /* WerewolfAssistApp.swift in Sources */,
 				A91C16000000000000000005 /* TitleView.swift in Sources */,
 				393F656E3063F2A3002273EF /* GameModels.swift in Sources */,
 				39CCFB3621D252960085151E /* AlertPickerView.swift in Sources */,
-				3954099D20E273650067E806 /* AppDelegate.swift in Sources */,
-				39673546217333DF00D05D81 /* UnderDiscussionViewController.swift in Sources */,
 				D15C05510000000000000014 /* DiscussionPresentation.swift in Sources */,
 				D15C05510000000000000015 /* DiscussionInteraction.swift in Sources */,
 				D15C05510000000000000016 /* DiscussionRenderers.swift in Sources */,
@@ -366,11 +359,9 @@
 				D15C20260000000000000011 /* DiscussionViewModel.swift in Sources */,
 				D15C20260000000000000012 /* DiscussionViewLayout.swift in Sources */,
 				D15C20260000000000000013 /* DiscussionView.swift in Sources */,
-				395409B420E692E70067E806 /* InitialisePlayerPositionViewController.swift in Sources */,
 				A91C17000000000000000004 /* PlayerSetupViewModel.swift in Sources */,
 				A91C17000000000000000005 /* PlayerSetupView.swift in Sources */,
 				39673548217F5FDE00D05D81 /* TableDrawUtil.swift in Sources */,
-				395409B620E6944B0067E806 /* PersonListViewController.swift in Sources */,
 				A91C15000000000000000004 /* ParticipantRegistrationViewModel.swift in Sources */,
 				A91C15000000000000000005 /* ParticipantRegistrationView.swift in Sources */,
 			);
@@ -387,6 +378,7 @@
 				A91C180000000000000000CC /* ParticipantRegistrationTests.swift in Sources */,
 				A91C180000000000000000CD /* PlayerSetupTests.swift in Sources */,
 				A91C180000000000000000CE /* TitleRouteTests.swift in Sources */,
+				A91C19000000000000000014 /* AppNavigationTests.swift in Sources */,
 				A91C180000000000000000CF /* DiscussionInputTests.swift in Sources */,
 				A91C180000000000000000D0 /* DiscussionViewModelTests.swift in Sources */,
 				A91C180000000000000000D1 /* BoardLayoutTests.swift in Sources */,
@@ -404,14 +396,6 @@
 /* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
-		395409A020E273650067E806 /* Main.storyboard */ = {
-			isa = PBXVariantGroup;
-			children = (
-				395409A120E273650067E806 /* Base */,
-			);
-			name = Main.storyboard;
-			sourceTree = "<group>";
-		};
 		395409A520E273650067E806 /* LaunchScreen.storyboard */ = {
 			isa = PBXVariantGroup;
 			children = (
@@ -546,7 +530,6 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = YJ8UKHNRL9;
 				INFOPLIST_FILE = HyperWerewolfSupporter/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -565,7 +548,6 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = YJ8UKHNRL9;
 				INFOPLIST_FILE = HyperWerewolfSupporter/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -584,7 +566,6 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = YJ8UKHNRL9;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -605,7 +586,6 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = YJ8UKHNRL9;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

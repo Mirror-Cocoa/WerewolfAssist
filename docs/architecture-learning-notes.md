@@ -3,9 +3,9 @@
 このノートは、HyperWerewolfSupporter のモダナイゼーションを、iOS開発の学習・転職時の振り返りに活かすためのもの。
 用語の辞書ではなく、**何が問題だったか → なぜこの設計にしたか → どのコードに現れているか → どこまで保証できるか**を記録する。
 
-- 初版: 2026-12-24 / 更新: 2026-12-24（XCTest導入）
+- 初版: 2026-12-24 / 更新: 2026-12-25（NavigationStack移行）
 - 対象: `modernization` の [0cca99a](https://github.com/Mirror-Cocoa/WerewolfAssist/commit/0cca99a00a14d1e35578c774a7aa7966f1a3ec7a) と、参加者登録画面の SwiftUI 移行 [91e82a4 / PR #52](https://github.com/Mirror-Cocoa/WerewolfAssist/pull/52)。
-- 現時点の状態: 主要4画面（参加者登録、タイトル、初期配置、議論）のSwiftUI化は `modernization` に反映済み（議論画面: PR #56 / fa70b4e）。本人から回帰テストOKの報告あり。今回は既存スモークテストの内容をXCTestで整理したユニットテストターゲットを新設する。Macでのテスト実行は別途確認。 [15. XCTestと自動テスト基盤](#15-xctestと自動テスト基盤) を参照。
+- 現時点の状態: 主要4画面のSwiftUI化・XCTest導入済み。本人から回帰テストとXCTestの成功報告あり。iOS 16への引き上げ後、SwiftUI App / NavigationStackへの移行を実装し、ルーティングを含む39件のテスト構成に更新した。移行後のMacでのテスト・実機確認は未実施。[16. NavigationStackと状態駆動の画面遷移](#16-navigationstackと状態駆動の画面遷移) を参照。第6〜15章は各段階での設計記録。
 - 運用: 今後、新機能・リファクタリングで新しい設計判断やSwiftの概念を使ったら、このノートに追記する。既存の仕様・検証手順は [game-state-migration.md](game-state-migration.md) などの個別ドキュメントも参照する。
 
 ## 1. 最初に押さえたい全体像
@@ -20,18 +20,18 @@
 | ViewModel（初期配置） | `PlayerSetupViewModel` / `PlayerSetupState` | 人数・名簿・選択順・GameSession生成、派生状態の公開 |
 | ViewModel（議論） | `DiscussionViewModel` | 操作を既存のルールへ委譲、表示スナップショット・タイマー・入力途中状態を公開 |
 | SwiftUI View（議論） | `DiscussionView`, `DiscussionBoardView`, `DiscussionResultTableView` | 座席・結果表・操作ボタン・ピッカーの描画、ジェスチャー |
-| UIKit View / Controller | `UnderDiscussionViewController` | Storyboard接続、Sceneライフサイクル、終了遷移 |
+| SwiftUI画面の所有者 | `DiscussionScreen` / `PlayerSetupScreen` / `ParticipantRegistrationScreen` | ViewModelの寿命、ツールバー、シート、画面ライフサイクル |
 | SwiftUI View（参加者登録） | `ParticipantRegistrationView`, `ParticipantNameEditor` | 状態に応じた一覧・入力画面の宣言 |
 | SwiftUI View（タイトル） | `TitleView` | タイトル・2つの選択肢を描画し、ルート選択を通知 |
 | SwiftUI View（初期配置） | `PlayerSetupView` / `PlayerSetupBoard` | 名簿・人数表示・座席の宣言的描画、選択操作の通知 |
-| ルーティング | `TitleRoute` | 遷移の意図とStoryboardの識別子の対応 |
-| UIKitとSwiftUIの接続 | `DefaultViewController` / `PersonListViewController` / `InitialisePlayerPositionViewController` + `UIHostingController` | 既存のUINavigationControllerとSwiftUIの接続 |
+| ルーティング | `TitleRoute` / `AppRoute` / `AppNavigationModel` | 型付き遷移と対戦セッションの状態管理 |
+| アプリと画面遷移の構成 | `WerewolfAssistApp` / `AppRootView` | WindowGroup、NavigationStack、遷移先の構成 |
 
 ```mermaid
 flowchart TD
-    Title["TitleView（SwiftUI）"] -->|"TitleRoute"| Router["DefaultViewController（UIKit）"]
-    Router --> Bridge["PersonListViewController<br/>UIHostingController"]
-    Router --> SetupBridge["InitialisePlayerPositionViewController（UIKit）"]
+    Title["TitleView（SwiftUI）"] -->|"TitleRoute"| Router["AppNavigationModel / AppRootView"]
+    Router --> Bridge["ParticipantRegistrationScreen"]
+    Router --> SetupBridge["PlayerSetupScreen"]
     SetupBridge --> SetupView["PlayerSetupView（SwiftUI）"]
     SetupView -->|"選択操作"| SetupVM["PlayerSetupViewModel"]
     SetupVM -->|"@Published state"| SetupView
@@ -42,7 +42,7 @@ flowchart TD
     VM --> Registry["PlayerRegistry"]
     Registry --> Defaults["UserDefaults"]
     SetupVM -->|"GameSessionを生成"| Session
-    SetupBridge -->|"生成した参照を渡す"| Discussion["UnderDiscussionViewController"]
+    SetupBridge -->|"生成した参照を渡す"| Discussion["DiscussionScreen"]
     Discussion --> DiscussionView["DiscussionView（SwiftUI）"]
     DiscussionView -->|"操作"| DiscussionVM["DiscussionViewModel"]
     DiscussionVM -->|"@Published"| DiscussionView
@@ -55,7 +55,7 @@ flowchart TD
     Timer --> Countdown["DiscussionCountdown"]
 ```
 
-ここでいうレイヤーは実際の責務を説明する区分であり、プロジェクト全体が厳密なClean ArchitectureやDDDを採用済みという意味ではない。主要画面のコンテンツはSwiftUIへ段階移行し、既存のUIKitナビゲーションを維持する構成。
+ここでいうレイヤーは実際の責務を説明する区分であり、プロジェクト全体が厳密なClean ArchitectureやDDDを採用済みという意味ではない。主要画面のコンテンツとアプリ全体のナビゲーションを段階的にSwiftUIへ移行した構成。
 
 ## 2. MVC・MVVM・責務分離
 
@@ -393,7 +393,6 @@ Gitでは作業ブランチ → PR → 動作確認 → modernizationへ取り�
 
 | 次の候補 | 学ぶ概念 | 判断を保留している理由 |
 | --- | --- | --- |
-| SwiftUI主導のナビゲーションへの移行 | NavigationStack / Coordinatorの適用判断、ナビゲーション状態 | タイトルは型付きルートを介したUIKit遷移に移行済み（このPR）。iOS15互換と既存画面を保つため、全体のナビゲーション変更は後回しにする |
 | Time Travel（[#50](https://github.com/Mirror-Cocoa/WerewolfAssist/issues/50)） | 時点整合性、履歴データからの読み取り射影 | 現在、過去日付を選んでも完全な過去盤面にはならない。COに日付がなく、仕様検討が必要 |
 | テスト基盤の拡張 | XCUITest / CI / テストカバレッジ | XCTestのユニットテストは追加済み。UI操作の自動検証やCIは別途導入する |
 | Swift 6言語モード | Sendable、Actor isolation、Strict Concurrency | 現在のSwift 5言語モードを維持。まとめて変更しない |
@@ -672,3 +671,35 @@ func testNameValidationAndStableIdentity() throws {
 - なぜ実際の名簿保存先ではなく独立したsuiteを使うか。
 - 現在時刻を注入するとどんなテストが安定するか。
 - XCTestでルールが通っても、実際の画面でドラッグできる保証にはならない理由は？
+
+
+## 16. NavigationStackと状態駆動の画面遷移
+
+### 宣言的なナビゲーション、Router / Coordinator
+
+UIKitでは `performSegue` や `pushViewController` で画面を命令的に積み重ねる。SwiftUIのNavigationStackは、`path` に入っている型付きの値をもとに画面を構成する。今回の `AppNavigationModel` はアプリ全体の経路を管理する小さなRouter（Coordinatorの役割）であり、各ViewModelのビジネスロジックと分離した。
+
+- `TitleRoute` はユーザーの選択、`AppRoute` は実際の画面を示す。
+- `AppNavigationState` は状態機械（State Machine）として、タイトル・参加者管理・初期配置・議論を表す。議論のcaseは同じGameSessionの参照を伴う。必要なデータをassociated valueにすることで、議論中なのにセッションがない状態を構造上防ぐ。
+- SwiftUIに渡すpathは状態から計算する（Derived State）。画面パスと対戦参照を別々の変数に格納すると不整合が起きうるので、一つの状態として公開する。
+- 開始ボタンを二重に押す、別の画面から対戦を開始するなどの不正な状態遷移はguardで拒否する。終了時はタイトル状態に戻す。
+
+### @StateObject とライフサイクル
+
+過去の段階ではUIKitがViewModelの所有者だった。今回は各画面のScreenが `@StateObject` でインスタンスを所有し、コンテンツViewは `@ObservedObject` で借りる。SwiftUIがViewの値を再生成しても同じ画面階層の同一性が続く限りモデルを維持できる。終了・画面の削除で対戦用のモデルを手放す。
+
+`@Environment(\.scenePhase)` を使うと特定の画面のSceneの状態（active / inactive / background）を読める。描画更新が必要なのは画面が表示され、Sceneがactiveのときだけ。タイマーの期限計算そのものは既存ロジックで管理する。
+
+### Build Settings の継承
+
+PROJECTに最低OSを設定し、アプリターゲット・テストターゲットの重複設定を消す。設定の正本を一元化すると、アプリだけ16.0、テストだけ15.0という不一致を防ぎやすい。これはDRYをコード以外の構成管理にも適用した例。DebugとRelease双方の設定を確認する。
+
+### テスト・復習
+
+- 画面遷移をモデルのテストとして6件追加。実際の表示・シート・ジェスチャー・ライフサイクルは実機確認が必要。
+- なぜGameSessionをルートのassociated valueに持たせると不整合を防げる？
+- なぜ各ViewModelからNavigationStackを直接操作しない？
+- `@StateObject` と `@ObservedObject` の所有関係は？
+- iOS16対応のためNavigationStackを採用したが、iOS17以降限定のObservationは今回導入しない。
+
+実装・回帰確認: [navigation-swiftui.md](navigation-swiftui.md)

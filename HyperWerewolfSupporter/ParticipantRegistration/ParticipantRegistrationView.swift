@@ -3,7 +3,7 @@ import Foundation
 
 @MainActor
 struct ParticipantRegistrationView: View {
-    // インスタンスの所有者は UIKit 側。View は変更を監視する。
+    // インスタンスの所有者は画面単位の StateObject。View は変更を監視する。
     @ObservedObject var viewModel: ParticipantRegistrationViewModel
     @State private var showSaveError = false
 
@@ -91,7 +91,7 @@ struct ParticipantRegistrationView: View {
     }
 }
 
-// iOS 15 の SwiftUI alert では入力欄が使えないため、名前入力にはシートを使う。
+// 名前入力には既存のシートを使用し、検証エラー時はその場で訂正できる。
 // 編集途中の文字列は @State に保持し、OK のときだけ ViewModel に渡す。
 @MainActor
 private struct ParticipantNameEditor: View {
@@ -108,7 +108,7 @@ private struct ParticipantNameEditor: View {
     }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             Form {
                 Section {
                     TextField("参加者名", text: $name)
@@ -132,7 +132,6 @@ private struct ParticipantNameEditor: View {
                 }
             }
         }
-        .navigationViewStyle(.stack)
     }
 
     private func save() {

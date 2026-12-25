@@ -1,5 +1,11 @@
-// 遷移の意図を型で表し、Storyboard の識別子を一か所で対応付ける。
-// UIKit / SwiftUI に依存しないため単独でテストできる。
+// NavigationStack の経路を文字列の segue ではなく型で表す。
+enum AppRoute: Hashable {
+    case participants
+    case setup
+    case discussion
+}
+
+// タイトルが通知する遷移の意図。UIKit / SwiftUI に依存しない。
 enum TitleRoute: String, CaseIterable, Hashable {
     case startGame
     case manageParticipants
@@ -11,10 +17,10 @@ enum TitleRoute: String, CaseIterable, Hashable {
         }
     }
 
-    var segueIdentifier: String {
+    var destination: AppRoute {
         switch self {
-        case .startGame: return "startParticipantMode"
-        case .manageParticipants: return "manageParticipants"
+        case .startGame: return .setup
+        case .manageParticipants: return .participants
         }
     }
 }

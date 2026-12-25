@@ -167,7 +167,7 @@ private struct DiscussionDayPickerView: View {
     @State private var second = 0
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     choice(picker.selectingKilled ? "噛み対象 1" : "吊り対象", selection: $first)
@@ -190,7 +190,6 @@ private struct DiscussionDayPickerView: View {
                 }
             }
         }
-        .navigationViewStyle(.stack)
     }
 
     private func choice(_ title: String, selection: Binding<Int>) -> some View {

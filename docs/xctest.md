@@ -25,7 +25,7 @@ xcodebuild -project HyperWerewolfSupporter.xcodeproj \
   test
 ```
 
-## テスト構成（33メソッド）
+## テスト構成（39メソッド）
 
 | ファイル | 件数 | 検証内容 |
 | --- | ---: | --- |
@@ -34,7 +34,8 @@ xcodebuild -project HyperWerewolfSupporter.xcodeproj \
 | DiscussionTimerTests.swift | 3 | 期限・一時停止・時間設定・復帰 |
 | ParticipantRegistrationTests.swift | 5 | 登録編集・保存・Combineの通知・再読込 |
 | PlayerSetupTests.swift | 4 | 人数・選択順・開始可否・二重開始防止 |
-| TitleRouteTests.swift | 1 | 型付きルート・識別子・表示名 |
+| TitleRouteTests.swift | 1 | 型付きルート・遷移先・表示名 |
+| AppNavigationTests.swift | 6 | 戻る・重複遷移・参照同一性・対戦終了・新規開始・不正遷移 |
 | DiscussionInputTests.swift | 3 | CO・占い・霊能入力、吊り噛みの原子的な進行、射影 |
 | DiscussionViewModelTests.swift | 4 | 入力の委譲・結果表・日付・タイマー |
 | BoardLayoutTests.swift | 2 | 4〜16人の座席・ヒットテスト・表示境界 |
@@ -45,8 +46,10 @@ xcodebuild -project HyperWerewolfSupporter.xcodeproj \
 
 旧 `Tests/*SmokeTests.swift` は引き続き既存ドキュメントの `swiftc` 手順で実行できる。新ターゲットには追加しない（`@main` が競合するため）。XCTestを使う通常の開発では⌘Uで新しいテストを実行する。
 
-- 今回のPRではプロジェクトのターゲット・依存関係・Scheme・ソース登録を静的に確認。Xcode環境がないため、コンパイルとテスト実行は未確認。
+- XCTest導入時のPRではプロジェクトのターゲット・依存関係・Scheme・ソース登録を静的に確認。Xcode環境がないため、コンパイルとテスト実行は未確認。
 - 実機でのUI・ジェスチャー・バックグラウンド復帰は従来の回帰確認手順を使用する。
 - CI、XCUITest、Swift Testing、カバレッジ目標は後続の候補。
 
 設計の説明: [学習ノート第15章](architecture-learning-notes.md#15-xctestと自動テスト基盤)
+
+NavigationStack移行後の追加確認: [navigation-swiftui.md](navigation-swiftui.md)。最低iOS 16.0はPROJECTの設定をアプリとテストが継承する。

@@ -1,5 +1,7 @@
 # 初期配置画面の SwiftUI / MVVM 移行
 
+> この文書は画面単位の移行当時の記録です。後続の [NavigationStack移行](navigation-swiftui.md) で UIKitの接続・遷移部分を置き換え、最低iOS 16に変更しました。最新の起動・画面遷移の説明はそちらを参照してください。
+
 ## 設計
 
 - `PlayerSetupViewModel`: 名簿読み込み・人数確定・選択/解除・名簿追加と保存・GameSession生成を担当する。既存のPlayerRegistry / GameSessionを再利用する。

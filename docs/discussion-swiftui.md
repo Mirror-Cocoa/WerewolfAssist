@@ -1,5 +1,7 @@
 # 議論画面 SwiftUI / MVVM 移行
 
+> この文書は画面単位の移行当時の記録です。後続の [NavigationStack移行](navigation-swiftui.md) で UIKitの接続・遷移部分を置き換え、最低iOS 16に変更しました。最新の起動・画面遷移の説明はそちらを参照してください。
+
 ## 変更範囲
 
 - Storyboardの議論画面は遷移先と「終了」ボタンのみ。UIHostingControllerでSwiftUIを表示。

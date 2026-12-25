@@ -1,5 +1,7 @@
 # 参加者登録画面の SwiftUI / MVVM 移行
 
+> この文書は画面単位の移行当時の記録です。後続の [NavigationStack移行](navigation-swiftui.md) で UIKitの接続・遷移部分を置き換え、最低iOS 16に変更しました。最新の起動・画面遷移の説明はそちらを参照してください。
+
 ## 責務
 
 - `PlayerRegistry` (Model): UUID・名前・本人IDの管理、入力検証、UserDefaultsへの保存。既存の保存キー・形式・旧データ移行を変えない。

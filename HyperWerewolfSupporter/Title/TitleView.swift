@@ -1,6 +1,6 @@
 import SwiftUI
 
-// どの画面へ遷移するかだけを通知する。ナビゲーションの実行はUIKit側の責務。
+// どの画面へ遷移するかだけを通知する。実行は AppNavigationModel の責務。
 @MainActor
 struct TitleView: View {
     let onSelect: (TitleRoute) -> Void

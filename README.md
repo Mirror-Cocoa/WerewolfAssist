@@ -6,3 +6,5 @@
 
 - [XCTestの実行手順](docs/xctest.md)
 - [設計・技術学習ノート](docs/architecture-learning-notes.md)
+
+- [NavigationStack移行・実機確認手順](docs/navigation-swiftui.md)
