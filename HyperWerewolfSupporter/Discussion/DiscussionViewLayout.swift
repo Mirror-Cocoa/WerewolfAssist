@@ -1,5 +1,15 @@
 import Foundation
 
+/// CO管理ペインの幅を独立して決める。議論画面の幅計算には影響を与えない。
+enum DiscussionInspectorLayout {
+    static let preferredWidth: CGFloat = 350
+
+    /// 原則350ptを確保し、利用可能な幅が小さい場合だけペインを画面内に収める。
+    static func width(in availableWidth: CGFloat) -> CGFloat {
+        min(preferredWidth, max(0, availableWidth))
+    }
+}
+
 struct DiscussionBoardSlot: Identifiable {
     let id: UUID
     let frame: CGRect

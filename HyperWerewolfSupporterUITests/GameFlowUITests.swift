@@ -98,7 +98,7 @@ final class GameFlowUITests: XCTestCase {
         tap(app.buttons["discussion.role.fortune"])
         tap(seat)
         waitForValue("占い師 CO", of: seat)
-        // CO登録後の短いタップで管理シートを開かないことを確認する。
+        // CO登録後の短いタップで管理ペインを開かないことを確認する。
         tap(seat)
         XCTAssertFalse(app.buttons["co.done"].exists)
         waitForValue("占い師 CO", of: seat)
@@ -112,21 +112,34 @@ final class GameFlowUITests: XCTestCase {
         seat.press(forDuration: 0.05, thenDragTo: target)
         waitForValue("U○", of: target)
 
+        let seatFrame = seat.frame
         seat.press(forDuration: 0.8)
+        let pane = app.descendants(matching: .any).matching(identifier: "co.pane").firstMatch
+        XCTAssertTrue(pane.waitForExistence(timeout: 10), "右側のCO管理ペインが開くこと")
+        assertHittable(app.buttons["co.done"])
+        XCTAssertLessThanOrEqual(pane.frame.width, 351, "ペインは広い画面でも350ptに収める")
+        XCTAssertGreaterThan(pane.frame.maxX, app.frame.midX, "ペインは画面の右側に表示する")
+        XCTAssertFalse(app.buttons["discussion.end"].isEnabled, "ペイン表示中は対戦終了を無効にする")
         tap(app.buttons["co.withdraw.fortune"])
         assertHittable(app.buttons["co.reactivate.fortune"])
         tap(app.buttons["co.done"])
         waitForValue("占い師 撤回済み", of: seat)
+        XCTAssertFalse(pane.exists, "完了でペインが閉じること")
+        XCTAssertEqual(seat.frame.minX, seatFrame.minX, accuracy: 1)
+        XCTAssertEqual(seat.frame.minY, seatFrame.minY, accuracy: 1)
+        XCTAssertEqual(seat.frame.width, seatFrame.width, accuracy: 1)
+        XCTAssertEqual(seat.frame.height, seatFrame.height, accuracy: 1)
+        XCTAssertTrue(app.buttons["discussion.end"].isEnabled, "閉じると対戦操作に戻れること")
         waitForValue("U○(撤)", of: target)
 
         seat.press(forDuration: 0.8)
         tap(app.buttons["co.reactivate.fortune"])
-        tap(app.buttons["co.delete.fortune"])
+        tapCOAction(app.buttons["co.delete.fortune"], in: app)
         let confirmation = app.alerts["誤登録を削除しますか？"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
         tap(confirmation.buttons["キャンセル"])
         assertHittable(app.buttons["co.withdraw.fortune"])
-        tap(app.buttons["co.delete.fortune"])
+        tapCOAction(app.buttons["co.delete.fortune"], in: app)
         XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
         tap(confirmation.buttons["削除"])
         XCTAssertTrue(app.staticTexts["登録されたCOはありません。"].waitForExistence(timeout: 10))
@@ -134,6 +147,19 @@ final class GameFlowUITests: XCTestCase {
         // 役職が消えた状態では同じ役職を改めて登録できることを確認する。
         tap(seat)
         waitForValue("占い師 CO", of: seat)
+    }
+
+    /// 狭い横画面でもペイン内の操作にアクセスできるよう、必要に応じて内容だけをスクロールする。
+    @MainActor
+    private func tapCOAction(_ button: XCUIElement, in app: XCUIApplication) {
+        let scroll = app.scrollViews["co.content"]
+        for _ in 0..<3 where !button.exists || !button.isHittable {
+            if scroll.exists { scroll.swipeUp() }
+        }
+        for _ in 0..<3 where !button.exists || !button.isHittable {
+            if scroll.exists { scroll.swipeDown() }
+        }
+        tap(button)
     }
 
     /// Debug のテスト起動フラグを渡して空の専用名簿で開始する。Release 構成では実データ保護のため実行しない。

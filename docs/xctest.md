@@ -29,7 +29,7 @@ xcodebuild -project HyperWerewolfSupporter.xcodeproj \
   test
 ```
 
-## テスト構成（45メソッド）
+## テスト構成（46メソッド）
 
 | ファイル | 件数 | 検証内容 |
 | --- | ---: | --- |
@@ -42,7 +42,7 @@ xcodebuild -project HyperWerewolfSupporter.xcodeproj \
 | AppNavigationTests.swift | 6 | 戻る・重複遷移・参照同一性・対戦終了・新規開始・不正遷移 |
 | DiscussionInputTests.swift | 4 | 座席のジェスチャー判定、CO・占い・霊能入力、吊り噛みの原子的な進行、射影 |
 | DiscussionViewModelTests.swift | 6 | 入力の委譲・動的結果表・撤回/再CO・日付・タイマー |
-| BoardLayoutTests.swift | 2 | 4〜16人の座席・ヒットテスト・表示境界 |
+| BoardLayoutTests.swift | 3 | 4〜16人の座席・ヒットテスト・表示境界・CO管理ペイン幅 |
 
 `TestFixtures.swift` は共通のテスト用データ生成・独立したUserDefaults suiteを提供する。通常のアプリ名簿の `.standard` をテストコードで更新しない。テストはアプリホスト型のユニットテスト。Debugの `ENABLE_TESTABILITY` と `@testable import` を利用する。XCTestファイルはアプリターゲットのSourcesに追加せず、Archiveではテストターゲットをビルドしない。
 
