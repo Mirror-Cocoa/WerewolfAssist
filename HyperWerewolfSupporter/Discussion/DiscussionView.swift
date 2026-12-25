@@ -76,11 +76,13 @@ struct DiscussionView: View {
                     .frame(width: 32, height: 30)
             }
             .accessibilityLabel(viewModel.timer.isRunning ? "一時停止" : "開始")
+            .accessibilityIdentifier("discussion.timer.toggle")
             Button(action: viewModel.stopTimer) {
                 Image(systemName: "stop.fill")
                     .frame(width: 32, height: 30)
             }
             .accessibilityLabel("停止")
+            .accessibilityIdentifier("discussion.timer.stop")
             Stepper(value: Binding(get: { viewModel.timer.seconds },
                                    set: { viewModel.setRemainingSeconds($0) }),
                     in: 0...DiscussionCountdown.maximumSeconds) {

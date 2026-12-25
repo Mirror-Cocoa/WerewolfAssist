@@ -34,6 +34,20 @@
                ReferencedContainer = "container:HyperWerewolfSupporter.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "A91C20000000000000000001"
+               BuildableName = "HyperWerewolfSupporterUITests.xctest"
+               BlueprintName = "HyperWerewolfSupporterUITests"
+               ReferencedContainer = "container:HyperWerewolfSupporter.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
@@ -49,6 +63,16 @@
                BlueprintIdentifier = "A91C18000000000000000001"
                BuildableName = "HyperWerewolfSupporterTests.xctest"
                BlueprintName = "HyperWerewolfSupporterTests"
+               ReferencedContainer = "container:HyperWerewolfSupporter.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "A91C20000000000000000001"
+               BuildableName = "HyperWerewolfSupporterUITests.xctest"
+               BlueprintName = "HyperWerewolfSupporterUITests"
                ReferencedContainer = "container:HyperWerewolfSupporter.xcodeproj">
             </BuildableReference>
          </TestableReference>

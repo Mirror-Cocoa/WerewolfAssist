@@ -21,7 +21,8 @@ jobs:
   xctest:
     name: XCTest (iOS Simulator)
     runs-on: macos-26
-    timeout-minutes: 25
+    # UI テストのアプリ起動・画面操作の時間も含める。
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -56,7 +57,7 @@ jobs:
             "$RUNNER_TEMP/ios-ci-results/destinations.txt")"
           printf 'udid=%s\n' "$simulator_id" >> "$GITHUB_OUTPUT"
 
-      # Xcode の共有 Scheme を使い、アプリをビルドして既存の XCTest を全件実行する。
+      # Xcode の共有 Scheme を使い、アプリをビルドしてユニットテスト・XCUITest を全件実行する。
       # pipefail により tee を通しても xcodebuild の失敗がジョブの失敗になる。
       - name: Build and run XCTest
         env:

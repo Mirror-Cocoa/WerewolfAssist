@@ -2,7 +2,7 @@
 
 ## 目的
 
-これまで Xcode の ⌘U で手動実行していた XCTest（現時点で39件）を、コード変更時にも自動実行する。Mac を操作していない間も GitHub の macOS ランナーがシミュレータ上でテストする。
+これまで Xcode の ⌘U で手動実行していた XCTest（ユニットテスト39件、XCUITest 2件）を、コード変更時にも自動実行する。Mac を操作していない間も GitHub の macOS ランナーがシミュレータ上でテストする。
 
 ## いつ実行するか
 
@@ -31,7 +31,7 @@ flowchart TD
 - macOS ランナー: `macos-26`。イメージ内の既定 Xcode を使い、実際のバージョンと対応端末をログに記録する。Xcode 27.3 固定ではない。
 - シミュレータ選択ヘルパー: `scripts/ci/select_ios_simulator.py`。実在し、利用可能かつ Scheme の実行先として列挙された iPhone のうち最新 iOS を使用する。選択ロジックの Python テスト4件も実行する。
 - 署名・配布はしない。`CODE_SIGNING_ALLOWED=NO` を CI コマンド内でのみ指定し、既存の実機署名設定や Apple Account に影響を与えない。
-- XCTest の件数をワークフローにハードコードしない。新しいテストを共有 Scheme に追加すれば対象になる。
+- XCTest の件数をワークフローにハードコードしない。新しいテストを共有 Scheme に追加すれば対象になる。XCUITestも同じ Scheme とシミュレータで実行する。
 - ジョブが失敗しても（キャンセル以外）、ログ・テスト結果（生成された場合の `.xcresult`）を `ios-test-results` として7日間保存する。
 - 標準 GitHub ホストランナーによる公開リポジトリの実行は無料。非公開化や有料ランナーへの変更時は課金条件を見直す。
 
@@ -47,14 +47,14 @@ flowchart TD
 
 ## 安全に運用する設計
 
-Secrets や Apple Developer の証明書を追加しない。PR のコードは標準ランナーで実行し、トークン権限は contents: read、checkout の資格情報の永続化は無効。使う公式 Action はリリースのコミット SHA で固定する。同じ PR への追加コミット時は古い実行を止め、1ジョブ25分で打ち切る。
+Secrets や Apple Developer の証明書を追加しない。PR のコードは標準ランナーで実行し、トークン権限は contents: read、checkout の資格情報の永続化は無効。使う公式 Action はリリースのコミット SHA で固定する。同じ PR への追加コミット時は古い実行を止め、1ジョブ30分で打ち切る。
 
 テスト失敗を隠さないため、bash の pipefail を使う。xcodebuild が失敗したらジョブも失敗する。Artifact の有無ではなくチェック結果で成功を判断する。
 
 ## 今後
 
 - 初回 CI が成功することを確認してから、必要なら `modernization` に必須チェックを設定する（今回、自動マージやブランチ保護の設定変更はしない）。
-- CI が緑でも実機での UIKit/SwiftUI の表示・ジェスチャー・ライフサイクルは別途確認する。
+- CI が緑でも実機での SwiftUI の見た目・ドラッグ操作・バックグラウンド復帰は別途確認する。UIテストの対象と実行方法は [XCUITest](ui-tests.md) を参照。
 - TestFlight / App Store Connect への配布（CD）や実機テストの自動化は別工程。
 - CI の Xcode/SDK と実機開発環境のバージョンが異なることがある。対応が必要になったら実行イメージを見直す。
 

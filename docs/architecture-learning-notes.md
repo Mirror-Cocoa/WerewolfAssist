@@ -741,3 +741,31 @@ CI は実機画面の視認性やジェスチャーを検証するものでは�
 - CI が成功しても実機確認が必要になるのはなぜ？
 
 詳しい実行・確認手順: [GitHub Actions](github-actions.md)
+
+
+## 18. XCUITest と UI スモークテスト
+
+### ユニットテストとの違い
+
+XCTest は Apple のテストフレームワーク。XCUITest（XCTest の UI テスト API）はアプリ本体とは別のテストランナーから `XCUIApplication` を起動し、`XCUIElement` をタップしたり入力したりして検証する。Model/ViewModel を直接呼ぶユニットテストがルールの正しさを検証する一方、UI テストは画面・状態・遷移が実際につながることを検証する。Selenium に近い考え方だが、iOS ではアクセシビリティツリーから操作対象を見つける。
+
+- **Smoke Test**: 重要な経路が動くかを少数のテストで確かめる。登録 → 本人指定 → 初期配置 → 議論 → 終了の正常系と、空の名簿で開始できない異常系を採用した。
+- **Accessibility Identifier**: OS・表示文言・座標の変更に影響されにくい識別子。読み上げ内容（label / value）とは別。参加者行は UUID を含む識別子で見つけ、テストで入力した名前で絞り込む。
+- **条件待ち / Flaky Test**: 固定秒数の sleep ではなく、要素の存在・操作可否・表示状態が期待を満たすのを待つ。環境の速度による偶発的な失敗を抑える。
+- **Dependency Injection（依存性の注入）**: 既存 ViewModel に注入できる UserDefaults を AppRootView から画面へ渡す。Debug で `--ui-testing` が指定された場合だけテスト専用 suite を初期化し、通常の名簿には触れない。テスト用データを Model に直接書き込むのではなく、画面から登録する。
+- **Test Isolation**: UI テストは独立したアプリ起動から始め、専用名簿を毎回空にする。並列テストは既存 CI と同じく無効。実際のデータを消すような初期化は行わない。
+
+### ターゲットと CI
+
+UI テストの product type は `com.apple.product-type.bundle.ui-testing`。アプリにロードされるユニットテストの `TEST_HOST` ではなく、`TEST_TARGET_NAME` に対象アプリを指定する。最低対応 OS は PROJECT の 16.0 を継承する。共有 Scheme の Test Action に追加したので、ローカルの ⌘U と CI の `xcodebuild test` で両方を実行できる。
+
+初回 PR の CI と Mac での実行で実際の画面操作を確認する。画面の見た目、ドラッグ操作、タイマーの厳密な時間計算、実機のバックグラウンド復帰、全役職の入力は今回の UI スモークテストの範囲外。ユニットテストおよび必要な手動テストを併用する。
+
+### 復習
+
+- Selenium の locator と accessibilityIdentifier の対応は？
+- ユニットテストと UI テストでは、検出できる不具合はどう違う？
+- テスト用の保存先を注入する理由は？
+- 固定の sleep ではなく状態を待つ利点は？
+
+実行手順と検証範囲: [ui-tests.md](ui-tests.md)

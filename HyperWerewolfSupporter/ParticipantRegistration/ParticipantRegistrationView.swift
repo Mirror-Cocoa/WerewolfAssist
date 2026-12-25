@@ -28,6 +28,7 @@ struct ParticipantRegistrationView: View {
             }
         }
         .listStyle(.plain)
+        .accessibilityIdentifier("participants.list")
         .environment(\.editMode, .constant(viewModel.isEditing ? .active : .inactive))
         .sheet(item: $viewModel.editor) { request in
             ParticipantNameEditor(request: request) { name in
@@ -74,6 +75,10 @@ struct ParticipantRegistrationView: View {
                 }
         )
         .accessibilityElement(children: .combine)
+        // 名前は読み上げラベル、本人指定は値、行の識別には変更されない UUID を使用する。
+        .accessibilityLabel(Text(player.name))
+        .accessibilityValue(Text(viewModel.registry.youPlayerId == player.id ? "あなた" : "未指定"))
+        .accessibilityIdentifier("participants.row.\(player.id.uuidString)")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { viewModel.beginRenaming(id: player.id) }
         .accessibilityAction(named: Text("あなたに設定")) { markYourself(id: player.id) }
@@ -126,6 +131,7 @@ private struct ParticipantNameEditor: View {
                     TextField("参加者名", text: $name)
                         .submitLabel(.done)
                         .onSubmit(save)
+                        .accessibilityIdentifier("participants.nameInput")
                     if showValidationError {
                         Text("空欄・同じ名前は登録できません。名前を確認してください。")
                             .font(.footnote)
@@ -141,6 +147,7 @@ private struct ParticipantNameEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("OK", action: save)
+                        .accessibilityIdentifier("participants.saveName")
                 }
             }
         }

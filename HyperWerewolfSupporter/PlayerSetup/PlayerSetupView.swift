@@ -6,6 +6,7 @@ struct PlayerSetupView: View {
     @ObservedObject var viewModel: PlayerSetupViewModel
     let onAddParticipant: () -> Void
 
+    /// 画面の縦横に応じて盤面と参加者選択を配置する。
     var body: some View {
         GeometryReader { geometry in
             let spacing: CGFloat = 12
@@ -36,6 +37,7 @@ struct PlayerSetupView: View {
         .background(Color(.systemBackground))
     }
 
+    /// 選択した人数と参加者一覧を表示し、追加操作を親画面へ伝える。
     private var participantPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -58,9 +60,11 @@ struct PlayerSetupView: View {
                 }
             }
             .listStyle(.plain)
+            .accessibilityIdentifier("setup.list")
         }
     }
 
+    /// 参加者の選択状態と操作可否を表示する。UUID で行を識別し、名前や選択順に依存しない。
     private func participantRow(_ player: Player) -> some View {
         let isSelected = viewModel.state.selectedPlayerIDs.contains(player.id)
         let isYourself = viewModel.state.registry.youPlayerId == player.id
@@ -91,6 +95,7 @@ struct PlayerSetupView: View {
         .buttonStyle(.plain)
         .disabled(!viewModel.state.canToggle(id: player.id))
         .accessibilityLabel(Text(player.name))
+        .accessibilityIdentifier("setup.row.\(player.id.uuidString)")
         .accessibilityValue(Text(isYourself ? "あなた、選択済み" : (isSelected ? "選択済み" : "未選択")))
     }
 }
