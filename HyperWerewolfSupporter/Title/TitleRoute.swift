@@ -10,6 +10,7 @@ enum TitleRoute: String, CaseIterable, Hashable {
     case startGame
     case manageParticipants
 
+    /// メニューに表示する日本語のボタン名を返す。画面側でラベルを重複定義しない。
     var buttonTitle: String {
         switch self {
         case .startGame: return "参加者モードを開始"
@@ -17,6 +18,7 @@ enum TitleRoute: String, CaseIterable, Hashable {
         }
     }
 
+    /// タイトルの操作に対応する型付き遷移先を返す。Storyboard の文字列識別子には依存しない。
     var destination: AppRoute {
         switch self {
         case .startGame: return .setup

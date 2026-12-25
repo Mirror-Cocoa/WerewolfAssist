@@ -1,6 +1,7 @@
 // 実行方法は docs/title-swiftui.md を参照。
 @main
 struct TitleRouteSmokeTests {
+    /// 実行ファイルとしてタイトルのメニュー名と型付き遷移先の対応を簡易検証する。
     static func main() {
         precondition(TitleRoute.allCases == [.startGame, .manageParticipants])
         precondition(TitleRoute.startGame.destination == .setup)

@@ -5,6 +5,7 @@ struct DiscussionView: View {
     @ObservedObject var viewModel: DiscussionViewModel
     @State private var showResultLimit = false
 
+    /// 画面の縦横と幅に応じて盤面・操作欄・結果表を配置し、吊り噛み入力のシートや上限警告を表示する。
     var body: some View {
         GeometryReader { geometry in
             if geometry.size.width >= 440 && geometry.size.width >= geometry.size.height {
@@ -37,10 +38,12 @@ struct DiscussionView: View {
         }
     }
 
+    /// 座席のゲーム状態を表示する盤面。結果表の上限を超えた場合は警告表示を要求する。
     private var board: some View {
         DiscussionBoardView(viewModel: viewModel, onResultLimit: { showResultLimit = true })
     }
 
+    /// タイマー・日付・役職・入力操作と結果表を配置する。狭い画面でも操作部をスクロールできる構成にする。
     private var controls: some View {
         GeometryReader { geometry in
             VStack(spacing: 6) {
@@ -65,6 +68,7 @@ struct DiscussionView: View {
         }
     }
 
+    /// 残り時間の表示、開始・一時停止・停止・時間調整を提供し、時間処理を ViewModel に委譲する。
     private var timerControls: some View {
         HStack(spacing: 6) {
             Button(action: viewModel.toggleTimer) {
@@ -91,6 +95,7 @@ struct DiscussionView: View {
         .buttonStyle(.bordered)
     }
 
+    /// 表示対象の日付を選択する。吊り噛み入力中は日付の変更を無効にして入力の整合性を保つ。
     private var calendarControls: some View {
         Stepper(value: Binding(get: { viewModel.currentDay },
                                set: { viewModel.requestDay($0) }), in: 1...GameSession.maxDay) {
@@ -104,6 +109,7 @@ struct DiscussionView: View {
         .disabled(viewModel.dayPicker != nil)
     }
 
+    /// 役職の選択ボタンを構築し、現在選択中の役職と読み上げ情報を表示する。
     private var roleControls: some View {
         HStack(spacing: 4) {
             ForEach(DiscussionRoleStyle.roles.indices, id: \.self) { index in
@@ -119,6 +125,7 @@ struct DiscussionView: View {
         }
     }
 
+    /// 選択中の役職が利用できる CO・結果入力の操作を表示する。実行可能性と選択状態を ViewModel に同期する。
     private var actionControls: some View {
         let actions = [DiscussionAction.co] + viewModel.roleInput.resultActions
         return HStack(spacing: 4) {
@@ -149,6 +156,7 @@ struct DiscussionView: View {
 private struct DiscussionDayPickerHost: View {
     @ObservedObject var viewModel: DiscussionViewModel
 
+    /// ViewModel の入力段階に合わせて吊り・噛みの入力 View を切り替える。段階が変わると選択状態を初期化する。
     var body: some View {
         if let picker = viewModel.dayPicker {
             DiscussionDayPickerView(picker: picker,
@@ -166,6 +174,7 @@ private struct DiscussionDayPickerView: View {
     @State private var first = 0
     @State private var second = 0
 
+    /// 当日進行に必要な対象者選択と確認・キャンセルを表示する。噛みの段階では任意の2人目も選択可能にする。
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -192,6 +201,11 @@ private struct DiscussionDayPickerView: View {
         }
     }
 
+    /// 候補者のインデックスを選択するメニューを構築する。
+    /// - Parameters:
+    ///   - title: 対象の説明（吊り対象、噛み対象など）。
+    ///   - selection: 選択中の候補インデックスとの双方向 Binding。
+    /// - Returns: 候補一覧を表示する Picker。
     private func choice(_ title: String, selection: Binding<Int>) -> some View {
         Picker(title, selection: selection) {
             ForEach(picker.choices.indices, id: \.self) { index in

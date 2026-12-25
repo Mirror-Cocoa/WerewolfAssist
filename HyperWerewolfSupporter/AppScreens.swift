@@ -6,6 +6,7 @@ import SwiftUI
 struct ParticipantRegistrationScreen: View {
     @StateObject private var viewModel = ParticipantRegistrationViewModel()
 
+    /// 参加者登録画面の内容と編集用ツールバーを構成する。初回表示・復帰時に保存済み名簿を読み込む。
     var body: some View {
         ParticipantRegistrationView(viewModel: viewModel)
             .navigationTitle("参加者登録")
@@ -43,6 +44,8 @@ struct PlayerSetupScreen: View {
     @State private var warning: SetupWarning?
     @State private var showWarning = false
 
+    /// 初期配置画面を構成し、参加者追加・人数入力・警告と「次へ」を状態に同期する。
+    /// 人数入力に失敗・キャンセルした場合はシートが閉じた後でタイトルに戻る。
     var body: some View {
         PlayerSetupView(viewModel: viewModel) {
             guard viewModel.state.canAddParticipant, prompt == nil else { return }
@@ -88,6 +91,8 @@ struct PlayerSetupScreen: View {
         }
     }
 
+    /// 初期表示時に名簿・本人指定の有無を確認し、警告または人数入力を表示する。
+    /// 画面の再表示で同じ入力シートが重複しないよう一度だけ実行する。
     private func checkRequirement() {
         guard !didCheckRequirement else { return }
         didCheckRequirement = true
@@ -103,11 +108,17 @@ struct PlayerSetupScreen: View {
         }
     }
 
+    /// 警告内容を設定し、SwiftUI の状態更新でアラートを表示する。
+    /// - Parameters:
+    ///   - title: 警告の見出し。
+    ///   - message: 問題と確認してほしい内容。
+    ///   - returnToTitle: 確認後にタイトルへ戻すかどうか。
     private func presentWarning(_ title: String, _ message: String, returnToTitle: Bool) {
         warning = SetupWarning(title: title, message: message, returnToTitle: returnToTitle)
         showWarning = true
     }
 
+    /// 選択済みの参加者から対戦セッションを生成する。二重開始・生成失敗を処理し、成功時だけ Router に通知する。
     private func start() {
         guard !viewModel.state.hasStarted else { return }
         guard let session = viewModel.startSession() else {
@@ -126,11 +137,17 @@ private struct SetupWarning {
 
 private enum SetupPrompt: String, Identifiable {
     case seatCount, participant
+    /// SwiftUI の item シートで人数入力と参加者入力を識別するための一意なキー。
     var id: String { rawValue }
+    /// 入力の種類に応じたシートの見出し。
     var title: String { self == .seatCount ? "人数を入力してください" : "参加者の登録" }
+    /// 入力者に伝える人数の範囲または氏名入力の案内。
     var message: String { self == .seatCount ? "4〜16までの数値" : "登録したい参加者の名前を入力してください。" }
+    /// 未入力時にテキストフィールドへ表示する入力例。
     var placeholder: String { self == .seatCount ? "4〜16" : "参加者名" }
+    /// 入力検証に失敗したときに表示する警告タイトル。
     var errorTitle: String { self == .seatCount ? "人数を確認してください" : "登録できません" }
+    /// 人数の範囲外、または氏名の重複・空欄・保存失敗について説明する警告文。
     var errorMessage: String {
         self == .seatCount ? "人数は4人〜16人の間で入力してください" : "名前が空欄・重複しているか、保存できませんでした。"
     }
@@ -145,6 +162,7 @@ private struct SetupInputSheet: View {
     @State private var showError = false
     @State private var isClosing = false
 
+    /// 人数または参加者名を入力する SwiftUI シートを構成する。入力種別に応じてキーボードと警告を切り替える。
     var body: some View {
         NavigationStack {
             Form {
@@ -176,6 +194,8 @@ private struct SetupInputSheet: View {
         }
     }
 
+    /// 入力内容を親画面の検証処理へ渡す。成功時は確定して閉じ、失敗時は警告を表示する。
+    /// 閉じる処理中や警告表示中の重複送信は無視する。
     private func submit() {
         guard !isClosing, !showError else { return }
         if onSubmit(value) {
@@ -185,6 +205,8 @@ private struct SetupInputSheet: View {
         }
     }
 
+    /// 入力シートを閉じる意図を親画面に一度だけ伝える。
+    /// - Parameter accepted: 入力を確定できた場合は true、キャンセルや不正入力の確認後は false。
     private func close(accepted: Bool) {
         guard !isClosing else { return }
         isClosing = true
@@ -200,11 +222,16 @@ struct DiscussionScreen: View {
     @State private var isEnding = false
     let onEnd: () -> Void
 
+    /// 議論画面の寿命に対応する ViewModel を生成する。
+    /// - Parameters:
+    ///   - session: 初期配置で生成した対戦セッション。複製せずに共有する。
+    ///   - onEnd: 対戦終了後にタイトルへ戻るためのコールバック。
     init(session: GameSession, onEnd: @escaping () -> Void) {
         _viewModel = StateObject(wrappedValue: DiscussionViewModel(session: session))
         self.onEnd = onEnd
     }
 
+    /// 議論画面と終了ボタンを構成し、画面の表示状態・Scene の状態に合わせてタイマーの表示更新を切り替える。
     var body: some View {
         DiscussionView(viewModel: viewModel)
             .navigationBarTitleDisplayMode(.inline)
@@ -234,6 +261,8 @@ struct DiscussionScreen: View {
             }
     }
 
+    /// 表示中かつ Scene が active の場合だけ、タイマーの表示更新を再開する。
+    /// - Parameter phase: iOS の現在の画面ライフサイクル。バックグラウンド中も締切は失わない。
     private func syncDisplay(phase: ScenePhase) {
         if isVisible && !isEnding && phase == .active {
             viewModel.resumeDisplayUpdates()

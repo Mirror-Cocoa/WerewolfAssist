@@ -7,6 +7,7 @@ struct ParticipantRegistrationView: View {
     @ObservedObject var viewModel: ParticipantRegistrationViewModel
     @State private var showSaveError = false
 
+    /// 保存済み名簿の一覧と編集モード、名前入力シートを描画し、操作を ViewModel に通知する。
     var body: some View {
         List {
             Section {
@@ -40,6 +41,9 @@ struct ParticipantRegistrationView: View {
         }
     }
 
+    /// 参加者一人分の行を構築し、本人マークとタップ・長押しの操作を提供する。
+    /// - Parameter player: 行に表示する参加者。操作対象は UUID で識別する。
+    /// - Returns: アクセシビリティ操作にも対応した参加者の行。
     private func participantRow(_ player: Player) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
@@ -75,12 +79,15 @@ struct ParticipantRegistrationView: View {
         .accessibilityAction(named: Text("あなたに設定")) { markYourself(id: player.id) }
     }
 
+    /// 指定された UUID の参加者を本人に設定する。保存に失敗した場合は警告を表示する。
     private func markYourself(id: UUID) {
         if !viewModel.markYourself(id: id) {
             showSaveError = true
         }
     }
 
+    /// 一覧の削除対象を UUID に変換して ViewModel に渡す。行の位置ではなく識別子を使って誤削除を防ぐ。
+    /// - Parameter offsets: List が通知した削除対象のインデックス。
     private func deleteParticipants(at offsets: IndexSet) {
         let players = viewModel.registry.players
         let ids = offsets.compactMap { players.indices.contains($0) ? players[$0].id : nil }
@@ -101,12 +108,17 @@ private struct ParticipantNameEditor: View {
     @State private var name: String
     @State private var showValidationError = false
 
+    /// 追加または名前編集の内容を受け取って入力シートを初期化する。
+    /// - Parameters:
+    ///   - request: 追加・編集の種別と初期入力値。
+    ///   - onSave: 確定した名前を保存し、成功可否を返す処理。
     init(request: ParticipantNameRequest, onSave: @escaping (String) -> Bool) {
         self.request = request
         self.onSave = onSave
         _name = State(initialValue: request.initialName)
     }
 
+    /// 名前入力欄と確定・キャンセルボタンを表示する。検証に失敗した場合は入力内容を保持する。
     var body: some View {
         NavigationStack {
             Form {
@@ -134,6 +146,7 @@ private struct ParticipantNameEditor: View {
         }
     }
 
+    /// 入力値を保存処理へ渡す。保存できなかった場合は検証エラーを表示する。成功時のシート終了は ViewModel の編集リクエストに連動する。
     private func save() {
         if !onSave(name) {
             showValidationError = true

@@ -8,6 +8,7 @@ struct TitleView: View {
     private let sky = Color(red: 0.462, green: 0.838, blue: 1.0)
     private let ink = Color(red: 0.16, green: 0.16, blue: 0.31)
 
+    /// アプリのタイトルとメニューを描画する。ボタンの選択は onSelect に委譲し、この View は遷移状態を変更しない。
     var body: some View {
         GeometryReader { geometry in
             ScrollView {
@@ -48,6 +49,9 @@ private struct TitleMenuButtonStyle: ButtonStyle {
     private let secondary = Color(red: 0.855, green: 0.847, blue: 1.0)
     private let ink = Color(red: 0.16, green: 0.16, blue: 0.31)
 
+    /// タイトルのメニューボタンに共通の外観を適用する。
+    /// - Parameter configuration: ボタンのラベルおよび押下状態。
+    /// - Returns: 主操作・副操作の色分けと押下時の見た目を反映した View。
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.title3.weight(.semibold))
