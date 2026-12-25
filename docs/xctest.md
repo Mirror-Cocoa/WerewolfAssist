@@ -1,6 +1,10 @@
 # XCTestの実行手順
 
-## Xcode（おすすめ）
+## GitHub Actions（CI）
+
+`modernization` 向けのPR作成・更新と `modernization` へのpushを契機に、GitHubのmacOSランナーで既存のXCTestを自動実行する。結果・ログの見方は [GitHub Actionsの実行手順](github-actions.md) を参照。
+
+## Xcode（ローカル確認）
 
 1. 作業ブランチを取得し、`HyperWerewolfSupporter.xcodeproj` を開く。
 2. Schemeが **HyperWerewolfSupporter** になっていることを確認。
@@ -48,7 +52,7 @@ xcodebuild -project HyperWerewolfSupporter.xcodeproj \
 
 - XCTest導入時のPRではプロジェクトのターゲット・依存関係・Scheme・ソース登録を静的に確認。Xcode環境がないため、コンパイルとテスト実行は未確認。
 - 実機でのUI・ジェスチャー・バックグラウンド復帰は従来の回帰確認手順を使用する。
-- CI、XCUITest、Swift Testing、カバレッジ目標は後続の候補。
+- CI は GitHub Actions で追加。XCUITest、Swift Testing、カバレッジ目標は後続の候補。
 
 設計の説明: [学習ノート第15章](architecture-learning-notes.md#15-xctestと自動テスト基盤)
 
