@@ -391,7 +391,7 @@ private struct COManagementPane: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondaryGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
     }
 
     /// モデルが操作を拒否した場合にのみ警告を出し、元の状態を表示する。
