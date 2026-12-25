@@ -123,13 +123,28 @@ final class GameFlowUITests: XCTestCase {
         seat.press(forDuration: 0.9, thenDragTo: target)
         let pane = app.descendants(matching: .any).matching(identifier: "co.pane").firstMatch
         XCTAssertTrue(pane.waitForExistence(timeout: 10), "右側のCO管理ペインが開くこと")
-        assertHittable(app.buttons["co.done"])
-        XCTAssertLessThanOrEqual(pane.frame.width, 351, "ペインは広い画面でも350ptに収める")
-        XCTAssertGreaterThan(pane.frame.maxX, app.frame.midX, "ペインは画面の右側に表示する")
+        let done = app.buttons["co.done"]
+        assertHittable(done)
+        waitForLabel("完了", of: done)
+        assertCOElementWithinScreen(done, in: app)
+        // AXコンテナの幅は実際の描画幅と一致しない場合があるため、固定値ではなく操作領域を確認する。
+        XCTAssertGreaterThan(done.frame.midX, app.frame.midX, "完了ボタンは画面の右側に表示する")
         XCTAssertFalse(app.buttons["discussion.end"].isEnabled, "ペイン表示中は対戦終了を無効にする")
-        tap(app.buttons["co.withdraw.fortune"])
-        assertHittable(app.buttons["co.reactivate.fortune"])
-        tap(app.buttons["co.done"])
+        let note = app.staticTexts["co.note.fortune"]
+        revealCOElement(note, in: app)
+        waitForLabel("撤回しても過去の結果は保持されます。", of: note)
+        saveCOScreenshot(in: app, name: "CO管理・撤回前の説明文")
+        let withdraw = app.buttons["co.withdraw.fortune"]
+        revealCOElement(withdraw, in: app)
+        waitForLabel("COを撤回する", of: withdraw)
+        tap(withdraw)
+        let reactivate = app.buttons["co.reactivate.fortune"]
+        revealCOElement(reactivate, in: app)
+        waitForLabel("再COする", of: reactivate)
+        revealCOElement(note, in: app)
+        waitForLabel("撤回済みの結果を確認できます。再COすると結果入力ができます。", of: note)
+        saveCOScreenshot(in: app, name: "CO管理・撤回後の説明文")
+        tap(done)
         waitForValue("占い師 撤回済み", of: seat)
         XCTAssertFalse(pane.exists, "完了でペインが閉じること")
         XCTAssertEqual(seat.frame.minX, seatFrame.minX, accuracy: 1)
@@ -140,13 +155,16 @@ final class GameFlowUITests: XCTestCase {
         waitForValue("U○(撤)", of: target)
 
         seat.press(forDuration: 0.9)
-        tap(app.buttons["co.reactivate.fortune"])
-        tapCOAction(app.buttons["co.delete.fortune"], in: app)
+        tapCOAction(app.buttons["co.reactivate.fortune"], in: app)
+        let delete = app.buttons["co.delete.fortune"]
+        revealCOElement(delete, in: app)
+        waitForLabel("誤登録として削除する", of: delete)
+        tapCOAction(delete, in: app)
         let confirmation = app.alerts["誤登録を削除しますか？"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
         tap(confirmation.buttons["キャンセル"])
-        assertHittable(app.buttons["co.withdraw.fortune"])
-        tapCOAction(app.buttons["co.delete.fortune"], in: app)
+        revealCOElement(app.buttons["co.withdraw.fortune"], in: app)
+        tapCOAction(delete, in: app)
         XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
         tap(confirmation.buttons["削除"])
         XCTAssertTrue(app.staticTexts["登録されたCOはありません。"].waitForExistence(timeout: 10))
@@ -156,17 +174,54 @@ final class GameFlowUITests: XCTestCase {
         waitForValue("占い師 CO", of: seat)
     }
 
-    /// 狭い横画面でもペイン内の操作にアクセスできるよう、必要に応じて内容だけをスクロールする。
+    /// ペイン内のボタンをスクロールで表示し、操作できる状態を確認してからタップする。
     @MainActor
     private func tapCOAction(_ button: XCUIElement, in app: XCUIApplication) {
+        revealCOElement(button, in: app)
+        tap(button)
+    }
+
+    /// 端末の幅に依存せず、ボタンや説明文の領域がスクロール領域と画面内に収まるまで探索する。
+    @MainActor
+    private func revealCOElement(_ element: XCUIElement, in app: XCUIApplication) {
         let scroll = app.scrollViews["co.content"]
-        for _ in 0..<3 where !button.exists || !button.isHittable {
+        for _ in 0..<4 where !isCOElementVisible(element, in: scroll, app: app) {
             if scroll.exists { scroll.swipeUp() }
         }
-        for _ in 0..<3 where !button.exists || !button.isHittable {
+        for _ in 0..<4 where !isCOElementVisible(element, in: scroll, app: app) {
             if scroll.exists { scroll.swipeDown() }
         }
-        tap(button)
+        XCTAssertTrue(isCOElementVisible(element, in: scroll, app: app),
+                      "スクロールで要素全体を確認できること: \(element)")
+        assertCOElementWithinScreen(element, in: app)
+    }
+
+    /// スクロール領域の境界と要素の位置を比較し、画面外や固定ヘッダーの裏に隠れていないかを調べる。
+    @MainActor
+    private func isCOElementVisible(_ element: XCUIElement, in scroll: XCUIElement, app: XCUIApplication) -> Bool {
+        guard element.exists, scroll.exists else { return false }
+        let frame = element.frame
+        let viewport = scroll.frame.intersection(app.frame).insetBy(dx: -1, dy: -1)
+        return !frame.isEmpty && viewport.contains(frame)
+    }
+
+    /// コンテナの設計幅ではなく、個々の要素のアクセシビリティ領域が画面内にあることを検証する。
+    @MainActor
+    private func assertCOElementWithinScreen(_ element: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(element.exists)
+        let frame = element.frame
+        XCTAssertFalse(frame.isEmpty, "要素の表示領域があること")
+        XCTAssertTrue(app.frame.insetBy(dx: -1, dy: -1).contains(frame),
+                      "ボタンや説明文が画面外にはみ出さないこと: \(element)")
+    }
+
+    /// AX領域の検証だけでは文字の欠けを厳密に検出できないため、目視確認用の画面を結果に保存する。
+    @MainActor
+    private func saveCOScreenshot(in app: XCUIApplication, name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     /// Debug のテスト起動フラグを渡して空の専用名簿で開始する。Release 構成では実データ保護のため実行しない。

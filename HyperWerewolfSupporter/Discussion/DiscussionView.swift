@@ -356,7 +356,10 @@ private struct COManagementPane: View {
                 Button {
                     applyChange(viewModel.withdrawCO(playerID: playerID, role: claim.role))
                 } label: {
-                    Text("COを撤回する").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("COを撤回する")
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("co.withdraw.\(claim.role)")
@@ -364,7 +367,10 @@ private struct COManagementPane: View {
                 Button {
                     applyChange(viewModel.reactivateCO(playerID: playerID, role: claim.role))
                 } label: {
-                    Text("再COする").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("再COする")
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("co.reactivate.\(claim.role)")
@@ -373,7 +379,10 @@ private struct COManagementPane: View {
                 pendingDelete = claim.role
                 showDeleteConfirmation = true
             } label: {
-                Text("誤登録として削除する").frame(maxWidth: .infinity, alignment: .leading)
+                Text("誤登録として削除する")
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.bordered)
             .tint(.red)
@@ -383,11 +392,16 @@ private struct COManagementPane: View {
                 Text(history.map { "\($0.day)日目：\($0.isActive ? "CO" : "撤回")" }.joined(separator: " → "))
                     .font(.caption)
                     .foregroundColor(.secondary)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Text(claim.isActive ? "撤回しても過去の結果は保持されます。" :
                 "撤回済みの結果を確認できます。再COすると結果入力ができます。")
                 .font(.caption)
                 .foregroundColor(.secondary)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("co.note.\(claim.role)")
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
