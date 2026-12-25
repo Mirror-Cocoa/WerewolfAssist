@@ -1,10 +1,30 @@
 import Foundation
 
-/// CO管理ペインの幅を独立して決める。議論画面の幅計算には影響を与えない。
-enum DiscussionInspectorLayout {
-    static let preferredWidth: CGFloat = 350
+/// 盤面の実寸を避けて管理ペインの領域を決める、表示専用の値型。
+struct DiscussionInspectorLayout: Equatable {
+    enum Placement: Equatable { case bottom, trailing }
 
-    /// 原則350ptを確保し、利用可能な幅が小さい場合だけペインを画面内に収める。
+    static let preferredWidth: CGFloat = 350
+    let placement: Placement
+    let paneFrame: CGRect
+
+    /// 盤面と同じ座標系のSafe Area内で、縦画面なら机より下、横画面なら机より右だけを使う。
+    /// 机の領域を縮めず、足りない高さは管理コンテンツ側のスクロールで補う。
+    init(size: CGSize, boardFrame: CGRect, sideBySide: Bool) {
+        let width = max(0, size.width)
+        let height = max(0, size.height)
+        placement = sideBySide ? .trailing : .bottom
+        if sideBySide {
+            let boardEnd = min(width, max(0, boardFrame.maxX))
+            let paneWidth = Self.width(in: width - boardEnd)
+            paneFrame = CGRect(x: width - paneWidth, y: 0, width: paneWidth, height: height)
+        } else {
+            let boardEnd = min(height, max(0, boardFrame.maxY))
+            paneFrame = CGRect(x: 0, y: boardEnd, width: width, height: height - boardEnd)
+        }
+    }
+
+    /// 横長領域では従来の推奨幅を上限とし、盤面を除いた空き幅を超えないようにする。
     static func width(in availableWidth: CGFloat) -> CGFloat {
         min(preferredWidth, max(0, availableWidth))
     }
