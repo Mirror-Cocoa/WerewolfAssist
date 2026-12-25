@@ -3,9 +3,9 @@
 このノートは、HyperWerewolfSupporter のモダナイゼーションを、iOS開発の学習・転職時の振り返りに活かすためのもの。
 用語の辞書ではなく、**何が問題だったか → なぜこの設計にしたか → どのコードに現れているか → どこまで保証できるか**を記録する。
 
-- 初版: 2026-12-24 / 更新: 2026-12-25（NavigationStack移行）
+- 初版: 2026-12-24 / 更新: 2026-12-25（GitHub ActionsによるCI追加）
 - 対象: `modernization` の [0cca99a](https://github.com/Mirror-Cocoa/WerewolfAssist/commit/0cca99a00a14d1e35578c774a7aa7966f1a3ec7a) と、参加者登録画面の SwiftUI 移行 [91e82a4 / PR #52](https://github.com/Mirror-Cocoa/WerewolfAssist/pull/52)。
-- 現時点の状態: 主要4画面のSwiftUI化・XCTest導入済み。本人から回帰テストとXCTestの成功報告あり。iOS 16への引き上げ後、SwiftUI App / NavigationStackへの移行を実装し、ルーティングを含む39件のテスト構成に更新した。移行後のMacでのテスト・実機確認は未実施。[16. NavigationStackと状態駆動の画面遷移](#16-navigationstackと状態駆動の画面遷移) を参照。第6〜15章は各段階での設計記録。
+- 現時点の状態: 主要4画面のSwiftUI化・XCTest導入済み。本人から回帰テストとXCTestの成功報告あり。iOS 16への引き上げ後、SwiftUI App / NavigationStackへの移行を実装し、ルーティングを含む39件のテスト構成に更新した。移行後のMacでのXCTest・実機確認も本人から成功報告あり。次の段階としてGitHub ActionsでCIを構成する。[16. NavigationStackと状態駆動の画面遷移](#16-navigationstackと状態駆動の画面遷移) を参照。第6〜15章は各段階での設計記録。
 - 運用: 今後、新機能・リファクタリングで新しい設計判断やSwiftの概念を使ったら、このノートに追記する。既存の仕様・検証手順は [game-state-migration.md](game-state-migration.md) などの個別ドキュメントも参照する。
 
 ## 1. 最初に押さえたい全体像
@@ -703,3 +703,41 @@ PROJECTに最低OSを設定し、アプリターゲット・テストターゲ�
 - iOS16対応のためNavigationStackを採用したが、iOS17以降限定のObservationは今回導入しない。
 
 実装・回帰確認: [navigation-swiftui.md](navigation-swiftui.md)
+
+
+## 17. CI（Continuous Integration）と GitHub Actions
+
+### なぜ CI を導入するのか
+
+テストコードがあっても、誰かが実行し忘れると不具合を取り込む可能性がある。CI は変更を統合する前後に自動でビルド・テストし、その結果を PR に表示する仕組み。今回は PR の変更内容と modernization に反映された内容を検証する。
+
+### Pipeline / Workflow / Job / Step
+
+Workflow は YAML で定義した自動処理。イベントに応じて Job が開始され、Runner（実行環境）内で Step が順に動く。
+
+- `on`: PR作成・更新・レビュー準備完了、modernization への push をトリガーにする。
+- `runs-on: macos-26`: Mac 上でしか実行できない Xcode / iOS Simulator のための GitHub ホストランナーを選ぶ。
+- `steps`: コード取得、環境確認、実行先選択、XCTest、結果保存。
+- `xcodebuild test`: 共有 Scheme のアプリをビルドし、テストターゲットを実行する。ローカルの ⌘U に相当する。
+- **Artifact**: CI 実行後も参照できるログ・成果物。今回のテスト結果や xcresult を保存する。
+
+### 再現可能性とセキュリティ
+
+第三者 Action は公式リリースのコミット SHA で固定し、トークン権限は最小の読み取り権限にする。シミュレータの機種名・OS バージョンはイメージ更新で変わるため、Xcode と simctl の一覧を照合して動的に選ぶ。ランナーの既定 Xcode はパッチ更新されうるのでバージョンをログに出す。
+
+テスト結果を tee でログに残すとき、pipefail を使わないと最後の tee が成功したことで xcodebuild の失敗を見逃す可能性がある。CI では失敗がジョブに伝播することが重要。タイムアウト・並行実行の取り消しも、CI の運用負荷を抑えるための仕組みである。
+
+### CI と CD の違い、および残る確認
+
+CI は検証の自動化。CD（Continuous Delivery / Deployment）は配布やデプロイを自動化する考え方。今回は CI だけを導入する。TestFlight や App Store への自動配布は署名・審査・配布条件を整えてから検討する。
+
+CI は実機画面の視認性やジェスチャーを検証するものではない。既存39件の XCTest とシミュレータのビルドに加え、UI変更時は実機で確認する。CI初回成功の確認後に必要ならブランチ保護（Required status checks）を検討する。
+
+### 復習
+
+- 「テストコードがある」と「CI がある」はどう違う？
+- なぜテスト結果とログを保存する？
+- なぜ公開リポジトリの PR には Secrets や Apple 署名情報を入れない？
+- CI が成功しても実機確認が必要になるのはなぜ？
+
+詳しい実行・確認手順: [GitHub Actions](github-actions.md)
