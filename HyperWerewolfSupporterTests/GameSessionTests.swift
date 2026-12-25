@@ -16,7 +16,8 @@ final class GameSessionTests: XCTestCase {
         XCTAssertTrue(session.state.players.allSatisfy { $0.isAlive })
     }
 
-    func testCORejectsDuplicatesThirdRoleAndFourthClaimant() throws {
+    /// 1人2役職と重複制約は維持し、結果表を理由とした4人目の拒否は廃止する。
+    func testCORejectsDuplicatesAndThirdRoleButAllowsFourthClaimant() throws {
         let session = try TestFixtures.session()
         let ids = session.state.players.map { $0.id }
         XCTAssertFalse(session.recordCO(playerID: UUID(), role: .fortune))
@@ -26,11 +27,91 @@ final class GameSessionTests: XCTestCase {
         XCTAssertTrue(session.recordCO(playerID: ids[0], role: .spirit))
         XCTAssertFalse(session.recordCO(playerID: ids[0], role: .hunter))
         XCTAssertTrue(session.recordCO(playerID: ids[2], role: .fortune))
-        XCTAssertFalse(session.recordCO(playerID: ids[3], role: .fortune))
-        XCTAssertEqual(session.claimants(for: .fortune), Array(ids.prefix(3)))
+        XCTAssertTrue(session.recordCO(playerID: ids[3], role: .fortune))
+        XCTAssertEqual(session.claimants(for: .fortune), Array(ids.prefix(4)))
         XCTAssertTrue(session.recordCO(playerID: ids[1], role: .spirit))
         XCTAssertTrue(session.recordCO(playerID: ids[2], role: .spirit))
-        XCTAssertFalse(session.recordCO(playerID: ids[3], role: .spirit))
+        XCTAssertTrue(session.recordCO(playerID: ids[3], role: .spirit))
+    }
+
+    /// 撤回は判定・他CO・死亡を保持し、再COは履歴を上書きせず利用可能状態に戻す。
+    func testCOWithdrawalAndReactivationPreserveResultsAndHistory() throws {
+        let session = try TestFixtures.session()
+        let ids = session.state.players.map { $0.id }
+        let a = ids[0], b = ids[1], target = ids[2], other = ids[3]
+        XCTAssertTrue(session.recordCO(playerID: a, role: .fortune))
+        XCTAssertTrue(session.recordCO(playerID: a, role: .spirit))
+        XCTAssertTrue(session.recordCO(playerID: b, role: .fortune))
+        XCTAssertTrue(session.recordFortune(from: a, to: target, result: .white))
+        XCTAssertTrue(session.recordFortune(from: b, to: target, result: .black))
+        XCTAssertTrue(session.advanceDay(hanged: target, killed: [other]))
+        XCTAssertTrue(session.recordSpirit(from: a, result: .black))
+        XCTAssertTrue(session.recordFortune(from: a, to: b, result: .melt))
+        XCTAssertTrue(session.withdrawCO(playerID: a, role: .fortune))
+        XCTAssertFalse(session.withdrawCO(playerID: a, role: .fortune))
+        XCTAssertFalse(session.withdrawCO(playerID: UUID(), role: .fortune))
+        XCTAssertEqual(session.claimants(for: .fortune), [b])
+        XCTAssertEqual(session.claimants(for: .spirit), [a])
+        XCTAssertFalse(session.recordFortune(from: a, to: b, result: .black))
+        XCTAssertEqual(session.state.fortuneResults.count, 3)
+        XCTAssertEqual(session.state.spiritResults.count, 1)
+        XCTAssertEqual(session.player(id: target)?.death?.cause, .hang)
+        XCTAssertTrue(session.recordCO(playerID: a, role: .hunter)) // 撤回により有効枠が空く
+        XCTAssertFalse(session.recordCO(playerID: a, role: .fortune)) // 有効3役職は禁止
+        XCTAssertTrue(session.withdrawCO(playerID: a, role: .hunter))
+        XCTAssertTrue(session.recordCO(playerID: a, role: .fortune))
+        let claim = try XCTUnwrap(session.claims(for: a).first { $0.role == .fortune })
+        XCTAssertTrue(claim.isActive)
+        XCTAssertEqual(claim.history, [
+            .init(day: 1, isActive: true), .init(day: 2, isActive: false), .init(day: 2, isActive: true)
+        ])
+        XCTAssertEqual(session.state.fortuneResults.count, 3)
+        XCTAssertFalse(session.recordCO(playerID: a, role: .fortune))
+    }
+
+    /// 誤登録削除は対象UUID・役職に属する全日分だけを消し、判定対象としての記録は残す。
+    func testDeleteCOOnlyDeletesItsOwnRoleResults() throws {
+        let session = try TestFixtures.session()
+        let ids = session.state.players.map { $0.id }
+        let a = ids[0], b = ids[1], c = ids[2]
+        XCTAssertTrue(session.recordCO(playerID: a, role: .fortune))
+        XCTAssertTrue(session.recordCO(playerID: a, role: .spirit))
+        XCTAssertTrue(session.recordCO(playerID: b, role: .fortune))
+        XCTAssertTrue(session.recordFortune(from: a, to: c, result: .white))
+        XCTAssertTrue(session.recordFortune(from: b, to: a, result: .black))
+        XCTAssertTrue(session.advanceDay(hanged: c, killed: []))
+        XCTAssertTrue(session.recordFortune(from: a, to: b, result: .black))
+        XCTAssertTrue(session.recordSpirit(from: a, result: .white))
+        XCTAssertTrue(session.withdrawCO(playerID: a, role: .fortune))
+        XCTAssertTrue(session.deleteCO(playerID: a, role: .fortune))
+        XCTAssertFalse(session.deleteCO(playerID: a, role: .fortune))
+        XCTAssertEqual(session.claims(for: a).map { $0.role }, [.spirit])
+        XCTAssertEqual(session.state.fortuneResults.count, 1)
+        XCTAssertEqual(session.state.fortuneResults.first?.from, b)
+        XCTAssertEqual(session.state.fortuneResults.first?.to, a)
+        XCTAssertEqual(session.state.spiritResults.first?.from, a)
+        XCTAssertTrue(session.withdrawCO(playerID: a, role: .spirit))
+        XCTAssertFalse(session.recordSpirit(from: a, result: .black))
+        XCTAssertEqual(session.state.spiritResults.first?.result, .white)
+        XCTAssertTrue(session.deleteCO(playerID: a, role: .spirit))
+        XCTAssertTrue(session.state.spiritResults.isEmpty)
+        XCTAssertEqual(session.state.fortuneResults.count, 1)
+        XCTAssertEqual(session.player(id: c)?.death?.cause, .hang)
+    }
+
+    /// 旧GameStateのCOに履歴キーがなくてもデコードでき、旧名簿の正常移行を妨げない。
+    func testLegacyCOWithoutHistoryDecodesAsActive() throws {
+        struct LegacyCO: Encodable {
+            let playerId: UUID
+            let role: Role
+        }
+        let id = UUID()
+        let data = try JSONEncoder().encode(LegacyCO(playerId: id, role: .spirit))
+        let claim = try JSONDecoder().decode(RoleCO.self, from: data)
+        XCTAssertEqual(claim.playerId, id)
+        XCTAssertEqual(claim.role, .spirit)
+        XCTAssertTrue(claim.isActive)
+        XCTAssertNil(claim.history)
     }
 
     func testFortuneCorrectionPreservesOtherClaimantsAndDays() throws {

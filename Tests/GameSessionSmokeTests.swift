@@ -46,10 +46,10 @@ struct GameSessionSmokeTests {
         precondition(session.recordCO(playerID: first, role: .spirit))
         precondition(!session.recordCO(playerID: first, role: .hunter)) // 1人2COまで
         precondition(session.recordCO(playerID: target, role: .fortune))
-        precondition(!session.recordCO(playerID: other, role: .fortune)) // 結果表3行の上限
         precondition(!session.recordSpirit(from: first, result: .white)) // 1日目
         precondition(!session.recordFortune(from: first, to: first, result: .white))
         precondition(!session.recordFortune(from: other, to: target, result: .white)) // 未CO
+        precondition(session.recordCO(playerID: other, role: .fortune)) // 可変行で4人目も登録可能
         precondition(session.recordFortune(from: first, to: target, result: .white))
         precondition(session.recordFortune(from: second, to: target, result: .black))
         precondition(session.state.fortuneResults.count == 2)
@@ -199,7 +199,7 @@ struct GameSessionSmokeTests {
         precondition(input.tap(playerID: a, in: session) == .updated)
         precondition(input.tap(playerID: b, in: session) == .updated)
         precondition(input.tap(playerID: e, in: session) == .updated)
-        precondition(input.tap(playerID: f, in: session) == .resultLimit)
+        precondition(input.tap(playerID: f, in: session) == .updated)
         precondition(input.resultsEnabled(in: session))
         input.selectAction(.white)
         precondition(input.canStartFortune(from: a, in: session))
@@ -267,19 +267,19 @@ struct GameSessionSmokeTests {
         precondition(carol.deathCause == .hang)
         precondition(carol.resultSummary.contains("A○") && carol.resultSummary.contains("B●")
                      && carol.resultSummary.contains("D○"))
-        let cells = presentation.resultCells
-        precondition(cells.contains(DiscussionResultCell(row: 2, column: 0, text: "Ali…")))
-        precondition(cells.contains(DiscussionResultCell(row: 2, column: 1, text: "Car…")))
-        precondition(cells.contains(DiscussionResultCell(row: 2, column: 2, text: "白")))
-        precondition(cells.contains(DiscussionResultCell(row: 3, column: 2, text: "黒")))
-        precondition(cells.contains(DiscussionResultCell(row: 6, column: 4, text: "白")))
-        precondition(cells.contains(DiscussionResultCell(row: 9, column: 1, text: "Car…")))
-        precondition(cells.contains(DiscussionResultCell(row: 10, column: 1, text: "Fra…")))
+        let rows = presentation.resultRows
+        precondition(rows.first { $0.id == .claimant(.fortune, a) }?.title == "Ali…")
+        precondition(rows.first { $0.id == .claimant(.fortune, a) }?.values[1] == "Car…")
+        precondition(rows.first { $0.id == .claimant(.fortune, a) }?.values[2] == "白")
+        precondition(rows.first { $0.id == .claimant(.fortune, b) }?.values[2] == "黒")
+        precondition(rows.first { $0.id == .claimant(.spirit, d) }?.values[4] == "白")
+        precondition(rows.first { $0.id == .hang }?.values[1] == "Car…")
+        precondition(rows.first { $0.id == .killed }?.values[1] == "Fra…")
         precondition(days.request(day: 1, in: session) == .selected)
         // Time Travel は未実装。表示は最新状態を維持する。
         let past = DiscussionPresentation(session: session)
         precondition(past.seats.first(where: { $0.id == c })?.deathCause == .hang)
-        precondition(past.resultCells == cells)
+        precondition(past.resultRows == rows)
 
         // 吊り確定後のキャンセル、GJ、2人噛みも入力コンポーネント経由で確認。
         guard let replay = GameSession(registry: registry, seatIDs: ids, seatCount: ids.count) else {

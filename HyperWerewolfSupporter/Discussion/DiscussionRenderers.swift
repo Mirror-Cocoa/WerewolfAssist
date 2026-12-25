@@ -59,7 +59,7 @@ struct DiscussionRoleBadge: View {
 @MainActor
 struct DiscussionBoardView: View {
     @ObservedObject var viewModel: DiscussionViewModel
-    let onResultLimit: () -> Void
+    let onManageCO: (UUID) -> Void
 
     private struct DragPreview {
         let id: UUID
@@ -67,6 +67,7 @@ struct DiscussionBoardView: View {
     }
     @GestureState private var drag: DragPreview? = nil
 
+    /// 座席の描画・状態表示・ジェスチャーをUUID単位で結び付ける。
     var body: some View {
         GeometryReader { geometry in
             let seats = viewModel.presentation.seats
@@ -91,10 +92,13 @@ struct DiscussionBoardView: View {
                             .contentShape(Rectangle())
                             .gesture(seatGesture(slot: slot, layout: layout))
                             .position(x: slot.frame.midX, y: slot.frame.midY)
+                            .accessibilityElement(children: .ignore)
                             .accessibilityLabel(Text(viewModel.name(of: seat.id)))
                             .accessibilityValue(Text(statusDescription(seat)))
                             .accessibilityAddTraits(.isButton)
+                            .accessibilityIdentifier("discussion.seat.\(seat.id.uuidString)")
                             .accessibilityAction { tap(seat.id) }
+                            .accessibilityAction(named: Text("COを管理")) { onManageCO(seat.id) }
                     }
                 }
                 if let preview = drag,
@@ -134,8 +138,9 @@ struct DiscussionBoardView: View {
         .overlay(Rectangle().strokeBorder(Color.black, lineWidth: 0.8))
     }
 
+    /// 現役COと撤回済みCOを区別し、撤回済み判定を含む情報を表示する。
     private func status(_ seat: DiscussionSeatPresentation) -> some View {
-        let hasInfo = !seat.roles.isEmpty || !seat.resultSummary.isEmpty
+        let hasInfo = !seat.roles.isEmpty || !seat.withdrawnRoles.isEmpty || !seat.resultSummary.isEmpty
         return VStack(spacing: 1) {
             if !seat.roles.isEmpty {
                 HStack(spacing: 1) {
@@ -143,6 +148,13 @@ struct DiscussionBoardView: View {
                         DiscussionRoleBadge(role: seat.roles[index])
                     }
                 }
+            }
+            if !seat.withdrawnRoles.isEmpty {
+                Text("撤:" + seat.withdrawnRoles.map { DiscussionRoleStyle.symbol($0) }.joined())
+                    .font(.system(size: 10))
+                    .foregroundColor(.gray)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.4)
             }
             if !seat.resultSummary.isEmpty {
                 Text(seat.resultSummary)
@@ -158,60 +170,82 @@ struct DiscussionBoardView: View {
         .overlay(Rectangle().strokeBorder(hasInfo ? Color.black : Color.clear, lineWidth: 0.6))
     }
 
+    /// 読み上げでも現役COと撤回済みCOを区別できるようにする。
     private func statusDescription(_ seat: DiscussionSeatPresentation) -> String {
         var parts = seat.roles.map { DiscussionRoleStyle.name($0) + " CO" }
+        parts += seat.withdrawnRoles.map { DiscussionRoleStyle.name($0) + " 撤回済み" }
         if let cause = seat.deathCause { parts.append(cause == .hang ? "吊り" : "噛み") }
         if !seat.resultSummary.isEmpty { parts.append(seat.resultSummary) }
         return parts.joined(separator: "、")
     }
 
+    /// 通常タップは従来どおり選択中の操作を実行する。
     private func tap(_ id: UUID) {
-        if viewModel.tapSeat(id) == .resultLimit { onResultLimit() }
+        viewModel.tapSeat(id)
     }
 
-    // 占いドラッグとタップを排他的に認識。プレビューは終了・中断で自動的に消える。
+    /// 静止した長押しを優先し、移動を伴うドラッグ、短いタップと排他的に認識する。
+    /// ドラッグのプレビューは終了・中断時に GestureState が自動で消去する。
     private func seatGesture(slot: DiscussionBoardSlot, layout: DiscussionBoardLayout) -> some Gesture {
-        DragGesture(minimumDistance: 5, coordinateSpace: .named("discussionBoard"))
-            .exclusively(before: TapGesture())
+        LongPressGesture(minimumDuration: 0.5, maximumDistance: 5)
+            .exclusively(before:
+                DragGesture(minimumDistance: 5, coordinateSpace: .named("discussionBoard"))
+                    .exclusively(before: TapGesture())
+            )
             .updating($drag) { value, state, _ in
-                if case .first(let movement) = value, viewModel.canDrag(from: slot.id) {
+                if case .second(.first(let movement)) = value, viewModel.canDrag(from: slot.id) {
                     state = DragPreview(id: slot.id, location: movement.location)
                 }
             }
             .onEnded { value in
                 switch value {
-                case .first(let movement):
+                case .first(let succeeded):
+                    if succeeded { onManageCO(slot.id) }
+                case .second(.first(let movement)):
                     if let target = layout.playerID(at: movement.location) {
                         viewModel.dropFortune(from: slot.id, to: target)
                     }
-                case .second:
+                case .second(.second(_)):
                     tap(slot.id)
                 }
             }
     }
+
 }
 
 struct DiscussionResultTableView: View, Equatable {
     let grid: DiscussionGridProjection
     private let cellWidth: CGFloat = 46
-    private let cellHeight: CGFloat = 27
+    private let titleWidth: CGFloat = 90
+    private let cellHeight: CGFloat = 36
 
+    /// 行IDで描画し、CO者の人数・撤回履歴に合わせて表を伸縮させる。
+    /// 撤回済みの行はグレーと文言の両方で区別する。
     var body: some View {
         ScrollView([.horizontal, .vertical]) {
-            VStack(spacing: 0) {
-                ForEach(grid.rows.indices, id: \.self) { row in
+            LazyVStack(spacing: 0) {
+                ForEach(grid.rows) { row in
                     HStack(spacing: 0) {
-                        ForEach(grid.rows[row]) { cell in
-                            let header = row == 0 || row == DiscussionResultLayout.fortuneRow
-                                || row == DiscussionResultLayout.spiritRow || cell.column == 0
-                            Text(cell.text)
-                                .font(.system(size: 13, weight: header ? .semibold : .regular))
-                                .foregroundColor(.black)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.5)
-                                .frame(width: cellWidth * CGFloat(cell.span), height: cellHeight)
-                                .background(header ? Color(red: 0.95, green: 0.95, blue: 0.98) : Color.white)
-                                .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.75), lineWidth: 0.5))
+                        ForEach(row.cells) { cell in
+                            let header = row.isHeader || cell.column == 0
+                            VStack(spacing: 1) {
+                                Text(cell.text)
+                                    .font(.system(size: 13, weight: header ? .semibold : .regular))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.5)
+                                if cell.column == 0, let status = row.status {
+                                    Text(status)
+                                        .font(.system(size: 10))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.6)
+                                }
+                            }
+                            .foregroundColor(row.isWithdrawn ? .secondary : .black)
+                            .frame(width: cell.column == 0 ? titleWidth : cellWidth * CGFloat(cell.span),
+                                   height: cellHeight)
+                            .background(row.isWithdrawn ? Color.gray.opacity(0.15) :
+                                         header ? Color(red: 0.95, green: 0.95, blue: 0.98) : Color.white)
+                            .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.75), lineWidth: 1))
                         }
                     }
                 }

@@ -3,6 +3,7 @@ import Foundation
 @testable import HyperWerewolfSupporter
 
 final class DiscussionInputTests: XCTestCase {
+    /// 判定操作と、固定行番号に依存しない結果表への射影を検証する。
     func testRoleInputValidatesActionsAndProjectsResults() throws {
         let session = try TestFixtures.session(names: ["AliceLong", "Bob", "Carol", "David", "Eve", "Frank"])
         let ids = session.state.players.map { $0.id }
@@ -13,7 +14,7 @@ final class DiscussionInputTests: XCTestCase {
         XCTAssertEqual(input.resultActions, [.white, .black, .melt])
         XCTAssertFalse(input.resultsEnabled(in: session))
         for id in [a, b, e] { XCTAssertEqual(input.tap(playerID: id, in: session), .updated) }
-        XCTAssertEqual(input.tap(playerID: f, in: session), .resultLimit)
+        XCTAssertEqual(input.tap(playerID: f, in: session), .updated)
         XCTAssertTrue(input.resultsEnabled(in: session))
         input.selectAction(.white)
         XCTAssertTrue(input.canStartFortune(from: a, in: session))
@@ -41,21 +42,18 @@ final class DiscussionInputTests: XCTestCase {
         XCTAssertTrue(carol.resultSummary.contains("A○"))
         XCTAssertTrue(carol.resultSummary.contains("B●"))
         XCTAssertTrue(carol.resultSummary.contains("D○"))
-        let cells = presentation.resultCells
-        for cell in [
-            DiscussionResultCell(row: 2, column: 0, text: "Ali…"),
-            .init(row: 2, column: 1, text: "Car…"),
-            .init(row: 2, column: 2, text: "白"),
-            .init(row: 3, column: 2, text: "黒"),
-            .init(row: 6, column: 4, text: "白"),
-            .init(row: 9, column: 1, text: "Car…"),
-            .init(row: 10, column: 1, text: "Fra…")
-        ] { XCTAssertTrue(cells.contains(cell), "Missing result cell: \(cell)") }
+        let rows = presentation.resultRows
+        XCTAssertEqual(rows.first { $0.id == .claimant(.fortune, a) }?.title, "Ali…")
+        XCTAssertEqual(rows.first { $0.id == .claimant(.fortune, a) }?.values, [1: "Car…", 2: "白"])
+        XCTAssertEqual(rows.first { $0.id == .claimant(.fortune, b) }?.values[2], "黒")
+        XCTAssertEqual(rows.first { $0.id == .claimant(.spirit, d) }?.values[4], "白")
+        XCTAssertEqual(rows.first { $0.id == .hang }?.values[1], "Car…")
+        XCTAssertEqual(rows.first { $0.id == .killed }?.values[1], "Fra…")
         // Time Travel 未実装の現在仕様: 過去日を選んでも盤面・結果表は最新状態を保持。
         XCTAssertTrue(session.selectDay(1))
         let past = DiscussionPresentation(session: session)
         XCTAssertEqual(past.seats.first(where: { $0.id == c })?.deathCause, .hang)
-        XCTAssertEqual(past.resultCells, cells)
+        XCTAssertEqual(past.resultRows, rows)
     }
 
     func testDayInputCancellationDuplicateAndGJConflictAreAtomic() throws {

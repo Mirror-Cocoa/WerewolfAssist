@@ -39,14 +39,30 @@ struct Player: Codable {
     var isAlive: Bool { death == nil }
 }
 
-enum Role: Codable {
+enum Role: Codable, Hashable {
     case fortune, hunter, sharer, madman, werewolf, spirit, none
 }
 
-// 誰がCOしたかを持つ
+// CO の宣言・撤回を入力順に記録する。日付は将来の履歴再現にも利用する。
+struct COStatusChange: Codable, Equatable {
+    let day: Int
+    let isActive: Bool
+}
+
 struct RoleCO: Codable {
     let playerId: UUID
     let role: Role
+    // 旧 GameState の CO に履歴キーがなくてもデコードできるよう Optional とする。
+    var history: [COStatusChange]? = nil
+
+    /// 最後に入力された宣言・撤回から現在のCO状態を決定する。旧データは宣言済みとして扱う。
+    var isActive: Bool { history?.last?.isActive ?? true }
+
+    /// 現在撤回中の場合に、そのゲーム内日付を返す。
+    var withdrawnDay: Int? { isActive ? nil : history?.last?.day }
+
+    /// 再COしても過去の撤回を記録として保持する。
+    var hasWithdrawn: Bool { history?.contains { !$0.isActive } ?? false }
 }
 
 enum FortuneResultType: Codable {
@@ -164,7 +180,6 @@ struct PlayerRegistry: Codable {
 // 1対戦につき1インスタンス。画面間で参照を共有し、名簿とは独立させる。
 final class GameSession {
     static let maxDay = 15
-    static let maxResultClaimants = 3
     private(set) var state: GameState
     private(set) var latestDay = 1
 
@@ -189,23 +204,60 @@ final class GameSession {
         return player(id: id)?.name ?? ""
     }
 
+    /// 結果入力が可能な現在有効なCO者だけを返す。撤回済みの履歴は除外する。
     func claimants(for role: Role) -> [UUID] {
-        return state.roleCOs.filter { $0.role == role }.map { $0.playerId }
+        state.roleCOs.filter { $0.role == role && $0.isActive }.map { $0.playerId }
     }
 
+    /// 指定参加者のCO履歴を返す。撤回済みを含めることで管理画面から再CO・誤登録削除できる。
+    func claims(for playerID: UUID) -> [RoleCO] {
+        state.roleCOs.filter { $0.playerId == playerID }
+    }
+
+    /// 新規COまたは撤回済み役職の再COを登録する。既存の有効COの重複と3役職目は拒否する。
+    /// 結果表は可変行になったため、役職ごとの固定3人制限は設けない。
     @discardableResult
     func recordCO(playerID: UUID, role: Role) -> Bool {
         guard role != .none, player(id: playerID) != nil else { return false }
-        let roles = state.roleCOs.filter { $0.playerId == playerID }
-        guard roles.count < 2, !roles.contains(where: { $0.role == role }) else { return false }
-        // 既存の結果表は占い・霊能それぞれ3行。
-        if role == .fortune || role == .spirit {
-            guard claimants(for: role).count < GameSession.maxResultClaimants else { return false }
+        let active = claims(for: playerID).filter { $0.isActive }
+        guard active.count < 2, !active.contains(where: { $0.role == role }) else { return false }
+        let change = COStatusChange(day: state.currentDay, isActive: true)
+        if let index = state.roleCOs.firstIndex(where: { $0.playerId == playerID && $0.role == role }) {
+            state.roleCOs[index].history = (state.roleCOs[index].history ?? []) + [change]
+        } else {
+            state.roleCOs.append(RoleCO(playerId: playerID, role: role, history: [change]))
         }
-        state.roleCOs.append(RoleCO(playerId: playerID, role: role))
         return true
     }
 
+    /// 実際のCO撤回を記録する。結果・他役職・死亡情報は変更しない。
+    @discardableResult
+    func withdrawCO(playerID: UUID, role: Role) -> Bool {
+        guard let index = state.roleCOs.firstIndex(where: {
+            $0.playerId == playerID && $0.role == role && $0.isActive
+        }) else { return false }
+        let change = COStatusChange(day: state.currentDay, isActive: false)
+        state.roleCOs[index].history = (state.roleCOs[index].history ?? []) + [change]
+        return true
+    }
+
+    /// 誤登録のCOだけを削除し、その役職・判定者に属する全日分の結果を削除する。
+    /// 撤回とは異なる破壊的操作なので、呼び出し側で必ず確認する。
+    @discardableResult
+    func deleteCO(playerID: UUID, role: Role) -> Bool {
+        guard let index = state.roleCOs.firstIndex(where: {
+            $0.playerId == playerID && $0.role == role
+        }) else { return false }
+        state.roleCOs.remove(at: index)
+        switch role {
+        case .fortune: state.fortuneResults.removeAll { $0.from == playerID }
+        case .spirit: state.spiritResults.removeAll { $0.from == playerID }
+        default: break
+        }
+        return true
+    }
+
+    /// 有効な占いCO者のみ結果を登録・訂正できる。撤回中は既存結果を保持したまま拒否する。
     @discardableResult
     func recordFortune(from: UUID, to: UUID, result: FortuneResultType) -> Bool {
         guard from != to, claimants(for: .fortune).contains(from),
@@ -217,6 +269,7 @@ final class GameSession {
         return true
     }
 
+    /// 有効な霊能CO者のみ、前日の吊り対象への判定を登録・訂正する。
     @discardableResult
     func recordSpirit(from: UUID, result: SpiritResultType) -> Bool {
         let day = state.currentDay

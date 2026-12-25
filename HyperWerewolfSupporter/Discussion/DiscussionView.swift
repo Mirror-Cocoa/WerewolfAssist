@@ -3,9 +3,9 @@ import SwiftUI
 @MainActor
 struct DiscussionView: View {
     @ObservedObject var viewModel: DiscussionViewModel
-    @State private var showResultLimit = false
+    @State private var coEditor: COEditorTarget?
 
-    /// 画面の縦横と幅に応じて盤面・操作欄・結果表を配置し、吊り噛み入力のシートや上限警告を表示する。
+    /// 画面の縦横と幅に応じて盤面・操作欄・結果表を配置し、吊り噛み入力とCO管理のシートを表示する。
     var body: some View {
         GeometryReader { geometry in
             if geometry.size.width >= 440 && geometry.size.width >= geometry.size.height {
@@ -31,16 +31,17 @@ struct DiscussionView: View {
                                     set: { if !$0 { viewModel.cancelDayPicker() } })) {
             DiscussionDayPickerHost(viewModel: viewModel)
         }
-        .alert("結果表の上限", isPresented: $showResultLimit) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("占い・霊能COはそれぞれ3人まで登録できます。")
+        .sheet(item: $coEditor) { target in
+            COManagementSheet(viewModel: viewModel, playerID: target.id)
         }
     }
 
-    /// 座席のゲーム状態を表示する盤面。結果表の上限を超えた場合は警告表示を要求する。
+    /// 座席のゲーム状態を表示し、長押しで指定参加者のCO管理を開く。
     private var board: some View {
-        DiscussionBoardView(viewModel: viewModel, onResultLimit: { showResultLimit = true })
+        DiscussionBoardView(viewModel: viewModel, onManageCO: { id in
+            guard viewModel.dayPicker == nil, !viewModel.claims(for: id).isEmpty else { return }
+            coEditor = COEditorTarget(id: id)
+        })
     }
 
     /// タイマー・日付・役職・入力操作と結果表を配置する。狭い画面でも操作部をスクロールできる構成にする。
@@ -60,7 +61,7 @@ struct DiscussionView: View {
                 .frame(height: min(viewModel.roleInput.role == .none ? 112 : 150,
                                    max(0, geometry.size.height * 0.70)))
                 DiscussionResultTableView(grid: DiscussionGridProjection(
-                    cells: viewModel.presentation.resultCells
+                    rows: viewModel.presentation.resultRows
                 ))
                 .equatable()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -122,6 +123,7 @@ struct DiscussionView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(DiscussionRoleStyle.name(role))
+                .accessibilityIdentifier("discussion.role.\(role)")
                 .accessibilityAddTraits(role == viewModel.roleInput.role ? .isSelected : [])
             }
         }
@@ -216,5 +218,88 @@ private struct DiscussionDayPickerView: View {
         }
         .pickerStyle(.menu)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+
+private struct COEditorTarget: Identifiable {
+    let id: UUID
+}
+
+@MainActor
+private struct COManagementSheet: View {
+    @ObservedObject var viewModel: DiscussionViewModel
+    let playerID: UUID
+    @Environment(\.dismiss) private var dismiss
+    @State private var pendingDelete: Role?
+    @State private var showDeleteConfirmation = false
+    @State private var showError = false
+
+    /// 参加者のCO履歴を表示し、役職ごとの撤回・再CO・誤登録削除を提供する。
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(viewModel.claims(for: playerID), id: \.role) { claim in
+                    Section {
+                        if claim.isActive {
+                            Button("COを撤回する") {
+                                applyChange(viewModel.withdrawCO(playerID: playerID, role: claim.role))
+                            }
+                            .accessibilityIdentifier("co.withdraw.\(claim.role)")
+                        } else {
+                            Button("再COする") {
+                                applyChange(viewModel.reactivateCO(playerID: playerID, role: claim.role))
+                            }
+                            .accessibilityIdentifier("co.reactivate.\(claim.role)")
+                        }
+                        Button("誤登録として削除する", role: .destructive) {
+                            pendingDelete = claim.role
+                            showDeleteConfirmation = true
+                        }
+                        .accessibilityIdentifier("co.delete.\(claim.role)")
+                    } header: {
+                        Text(DiscussionRoleStyle.name(claim.role) + (claim.isActive ? "・CO中" : "・撤回済み"))
+                    } footer: {
+                        if let history = claim.history, !history.isEmpty {
+                            Text(history.map { "\($0.day)日目：\($0.isActive ? "CO" : "撤回")" }.joined(separator: " → "))
+                        }
+                        Text(claim.isActive ? "撤回しても過去の結果は保持されます。" :
+                            "撤回済みの結果を確認できます。再COすると結果入力ができます。")
+                    }
+                }
+                if viewModel.claims(for: playerID).isEmpty {
+                    Text("登録されたCOはありません。").foregroundColor(.secondary)
+                }
+            }
+            .navigationTitle(viewModel.name(of: playerID) + " のCO管理")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完了") { dismiss() }
+                        .accessibilityIdentifier("co.done")
+                }
+            }
+            .alert("誤登録を削除しますか？", isPresented: $showDeleteConfirmation) {
+                Button("削除", role: .destructive) {
+                    if let role = pendingDelete {
+                        applyChange(viewModel.deleteCO(playerID: playerID, role: role))
+                    }
+                    pendingDelete = nil
+                }
+                Button("キャンセル", role: .cancel) { pendingDelete = nil }
+            } message: {
+                Text("この役職のCO履歴と、その人がこの役職で入力した全日分の結果を削除します。他の役職・判定者の結果は保持されます。")
+            }
+            .alert("変更できません", isPresented: $showError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("有効なCOは1人につき2役職までです。現在のCO状態を確認してください。")
+            }
+        }
+    }
+
+    /// モデルが操作を拒否した場合にのみ警告を出し、元の状態を表示する。
+    private func applyChange(_ accepted: Bool) {
+        if !accepted { showError = true }
     }
 }

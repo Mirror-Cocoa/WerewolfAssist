@@ -6,36 +6,39 @@ struct DiscussionSeatPresentation {
     let id: UUID
     let name: String
     let roles: [Role]
+    let withdrawnRoles: [Role]
     let resultSummary: String
     let deathCause: DeathCause?
 }
 
-struct DiscussionResultCell: Equatable {
-    let row: Int
-    let column: Int
-    let text: String
+// 行の意味を番号から分離する。CO者の増減で他の役職や死亡行のIDが変わらない。
+enum DiscussionResultRowID: Hashable {
+    case days
+    case roleHeader(Role)
+    case claimant(Role, UUID)
+    case hang
+    case killed
 }
 
-enum DiscussionResultLayout {
-    static let titles = ["", "占", "", "", "", "霊", "", "", "", "吊", "噛"]
-    static let fortuneRow = 1
-    static let spiritRow = 5
-    static let hangRow = 9
-    static let killedRow = 10
-    static let columnCount = GameSession.maxDay * 2 + 1
-    static let dataRows = [fortuneRow + 1, fortuneRow + 2, fortuneRow + 3,
-                           spiritRow + 1, spiritRow + 2, spiritRow + 3, hangRow, killedRow]
+struct DiscussionResultRow: Identifiable, Equatable {
+    let id: DiscussionResultRowID
+    let title: String
+    var status: String? = nil
+    var isWithdrawn = false
+    var values: [Int: String] = [:]
 }
 
 struct DiscussionPresentation {
     let seats: [DiscussionSeatPresentation]
-    let resultCells: [DiscussionResultCell]
+    let resultRows: [DiscussionResultRow]
 
+    /// ゲーム状態から盤面と結果表を再生成する。UIや固定行番号を正本にしない。
     init(session: GameSession) {
         seats = Self.makeSeats(session)
-        resultCells = Self.makeResultCells(session)
+        resultRows = Self.makeResultRows(session)
     }
 
+    /// 占い結果を座席の短い記号または結果表の文字に変換する。
     private static func fortuneText(_ result: FortuneResultType, symbol: Bool = false) -> String {
         switch result {
         case .white: return symbol ? "○" : "白"
@@ -44,62 +47,91 @@ struct DiscussionPresentation {
         }
     }
 
+    /// 現役・撤回済みCOと、撤回された判定を含む履歴を座席表示に射影する。
     private static func makeSeats(_ session: GameSession) -> [DiscussionSeatPresentation] {
         let state = session.state
+        /// 現在撤回中の判定者からの結果に注記を付ける。
+        func marker(from id: UUID, role: Role) -> String {
+            session.claims(for: id).first { $0.role == role }?.isActive == false ? "(撤)" : ""
+        }
         return state.players.map { player in
-            let roles = state.roleCOs.filter { $0.playerId == player.id }.map { $0.role }
+            let claims = session.claims(for: player.id)
+            let roles = claims.filter { $0.isActive }.map { $0.role }
+            let withdrawn = claims.filter { !$0.isActive }.map { $0.role }
             let fortunes = state.fortuneResults.filter { $0.to == player.id }.sorted { $0.day < $1.day }
             let spirits = state.spiritResults.filter { $0.to == player.id }.sorted { $0.day < $1.day }
             let entries = fortunes.map {
                 String(session.name(of: $0.from).prefix(1)) + fortuneText($0.result, symbol: true)
+                    + marker(from: $0.from, role: .fortune)
             } + spirits.map {
                 String(session.name(of: $0.from).prefix(1)) + ($0.result == .white ? "○" : "●")
+                    + marker(from: $0.from, role: .spirit)
             }
             return DiscussionSeatPresentation(id: player.id, name: PlayerNameDisplay.compact(player.name),
-                                               roles: roles, resultSummary: entries.joined(separator: "/"),
+                                               roles: roles, withdrawnRoles: withdrawn,
+                                               resultSummary: entries.joined(separator: "/"),
                                                deathCause: player.death?.cause)
         }
     }
 
-    private static func makeResultCells(_ session: GameSession) -> [DiscussionResultCell] {
+    /// 表示する判定役職ごとにCO者の行を生成し、撤回者を消さずに状態を明示する。
+    /// 吊り・噛みは独立した行IDを持つ。人数が増えても別の行に書き込まない。
+    private static func makeResultRows(_ session: GameSession) -> [DiscussionResultRow] {
         let state = session.state
-        var cells: [DiscussionResultCell] = []
-        func add(_ row: Int, _ column: Int, _ text: String) {
-            cells.append(DiscussionResultCell(row: row, column: column, text: text))
-        }
+        var rows = [DiscussionResultRow(id: .days, title: "")]
+        /// 結果表に収まる参加者名を取得する。
         func name(_ id: UUID) -> String { PlayerNameDisplay.compact(session.name(of: id)) }
 
-        for (index, id) in session.claimants(for: .fortune).enumerated() {
-            let row = DiscussionResultLayout.fortuneRow + index + 1
-            add(row, 0, name(id))
-            for result in state.fortuneResults.filter({ $0.from == id }) {
-                let column = result.day * 2 - 1
-                add(row, column, name(result.to))
-                add(row, column + 1, fortuneText(result.result))
+        // 将来は設定から表示対象・順序を指定する。現状は従来と同じ占い・霊能を表示。
+        let resultRoles: [(Role, String)] = [(.fortune, "占"), (.spirit, "霊")]
+        for (role, title) in resultRoles {
+            rows.append(DiscussionResultRow(id: .roleHeader(role), title: title))
+            for claim in state.roleCOs where claim.role == role {
+                let id = claim.playerId
+                let status: String?
+                if let day = claim.withdrawnDay {
+                    status = "撤回・\(day)日目"
+                } else {
+                    status = claim.hasWithdrawn ? "再CO" : nil
+                }
+                var row = DiscussionResultRow(id: .claimant(role, id), title: name(id),
+                                              status: status, isWithdrawn: !claim.isActive)
+                switch role {
+                case .fortune:
+                    for result in state.fortuneResults where result.from == id {
+                        let column = result.day * 2 - 1
+                        row.values[column] = name(result.to)
+                        row.values[column + 1] = fortuneText(result.result)
+                    }
+                case .spirit:
+                    for result in state.spiritResults where result.from == id {
+                        let column = result.day * 2 - 1
+                        row.values[column] = name(result.to)
+                        row.values[column + 1] = result.result == .white ? "白" : "黒"
+                    }
+                default: break
+                }
+                rows.append(row)
             }
         }
-        for (index, id) in session.claimants(for: .spirit).enumerated() {
-            let row = DiscussionResultLayout.spiritRow + index + 1
-            add(row, 0, name(id))
-            for result in state.spiritResults.filter({ $0.from == id }) {
-                let column = result.day * 2 - 1
-                add(row, column, name(result.to))
-                add(row, column + 1, result.result == .white ? "白" : "黒")
-            }
-        }
+
+        var hang = DiscussionResultRow(id: .hang, title: "吊")
         for player in state.players {
             if let death = player.death, death.cause == .hang {
-                add(DiscussionResultLayout.hangRow, death.day * 2 - 1, PlayerNameDisplay.compact(player.name))
+                hang.values[death.day * 2 - 1] = PlayerNameDisplay.compact(player.name)
             }
         }
+        rows.append(hang)
+        var killed = DiscussionResultRow(id: .killed, title: "噛")
         if session.latestDay > 1 {
             for day in 2...session.latestDay {
                 let victims = state.players.filter { $0.death?.day == day && $0.death?.cause == .killed }
                 let column = day * 2 - 3
-                add(DiscussionResultLayout.killedRow, column, victims.first.map { PlayerNameDisplay.compact($0.name) } ?? "-")
-                add(DiscussionResultLayout.killedRow, column + 1, victims.dropFirst().first.map { PlayerNameDisplay.compact($0.name) } ?? "-")
+                killed.values[column] = victims.first.map { PlayerNameDisplay.compact($0.name) } ?? "-"
+                killed.values[column + 1] = victims.dropFirst().first.map { PlayerNameDisplay.compact($0.name) } ?? "-"
             }
         }
-        return cells
+        rows.append(killed)
+        return rows
     }
 }

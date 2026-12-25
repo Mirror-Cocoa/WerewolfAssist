@@ -50,31 +50,49 @@ struct DiscussionGridCell: Identifiable, Equatable {
     var id: Int { column }
 }
 
-// 旧結果表と同じ行・列・結合セルを値として生成する。
-struct DiscussionGridProjection: Equatable {
-    let rows: [[DiscussionGridCell]]
+struct DiscussionGridRow: Identifiable, Equatable {
+    let id: DiscussionResultRowID
+    let cells: [DiscussionGridCell]
+    let status: String?
+    let isWithdrawn: Bool
 
-    init(cells: [DiscussionResultCell]) {
-        let values = Dictionary(cells.map {
-            ($0.row * DiscussionResultLayout.columnCount + $0.column, $0.text)
-        }, uniquingKeysWith: { _, new in new })
-        rows = DiscussionResultLayout.titles.enumerated().map { row, title in
+    /// 日付と役職区切りの行だけをヘッダーとして描画する。
+    var isHeader: Bool {
+        switch id {
+        case .days, .roleHeader: return true
+        default: return false
+        }
+    }
+}
+
+// 意味を持つ動的な行から日付列と結合セルを生成する。
+struct DiscussionGridProjection: Equatable {
+    let rows: [DiscussionGridRow]
+
+    /// 行IDと由来を維持し、固定行番号や行数に依存しない表へ変換する。
+    init(rows: [DiscussionResultRow]) {
+        self.rows = rows.map { row in
+            /// 同じ行内の値を取得し、未入力の場合は既定の文字を返す。
             func cell(_ column: Int, _ span: Int = 1, _ fallback: String = "") -> DiscussionGridCell {
-                DiscussionGridCell(column: column, span: span,
-                    text: values[row * DiscussionResultLayout.columnCount + column] ?? fallback)
+                DiscussionGridCell(column: column, span: span, text: row.values[column] ?? fallback)
             }
-            var result = [cell(0, 1, title)]
+            var result = [cell(0, 1, row.title)]
             for day in 1...GameSession.maxDay {
                 let column = day * 2 - 1
-                if row == 0 || row == DiscussionResultLayout.hangRow {
-                    result.append(cell(column, 2, row == 0 ? "\(day)日目" : ""))
-                } else {
-                    let header = row == DiscussionResultLayout.fortuneRow || row == DiscussionResultLayout.spiritRow
-                    result.append(cell(column, 1, header ? "対象" : ""))
-                    result.append(cell(column + 1, 1, header ? "結果" : ""))
+                switch row.id {
+                case .days:
+                    result.append(cell(column, 2, "\(day)日目"))
+                case .hang:
+                    result.append(cell(column, 2))
+                case .roleHeader:
+                    result.append(cell(column, 1, "対象"))
+                    result.append(cell(column + 1, 1, "結果"))
+                default:
+                    result.append(cell(column))
+                    result.append(cell(column + 1))
                 }
             }
-            return result
+            return DiscussionGridRow(id: row.id, cells: result, status: row.status, isWithdrawn: row.isWithdrawn)
         }
     }
 }

@@ -62,6 +62,9 @@ final class GameFlowUITests: XCTestCase {
         let end = app.buttons["discussion.end"]
         assertHittable(end)
 
+        // 長押しとタップの役割分担、撤回・再CO・削除確認の主要導線を検証する。
+        try exerciseCOManagement(in: app, playerName: names[0])
+
         // タイマーは秒数の厳密な計算ではなく、開始・一時停止・停止のUI操作を確認する。
         let toggle = app.buttons["discussion.timer.toggle"]
         waitForLabel("開始", of: toggle)
@@ -82,6 +85,40 @@ final class GameFlowUITests: XCTestCase {
         tap(app.buttons["title.manageParticipants"])
         let saved = row(named: names[0], prefix: "participants.row.", listID: "participants.list", in: app)
         waitForValue("あなた", of: saved)
+    }
+
+    /// 通常タップでCOし、長押しから撤回・再CO・誤登録削除を操作する。
+    /// 確認ダイアログのキャンセルでCOが残ることも実画面から検証する。
+    @MainActor
+    private func exerciseCOManagement(in app: XCUIApplication, playerName: String) throws {
+        let seat = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label == %@", "discussion.seat.", playerName
+        )).firstMatch
+        assertHittable(seat)
+        tap(app.buttons["discussion.role.fortune"])
+        tap(seat)
+        waitForValue("占い師 CO", of: seat)
+        seat.press(forDuration: 0.8)
+        tap(app.buttons["co.withdraw.fortune"])
+        assertHittable(app.buttons["co.reactivate.fortune"])
+        tap(app.buttons["co.done"])
+        waitForValue("占い師 撤回済み", of: seat)
+
+        seat.press(forDuration: 0.8)
+        tap(app.buttons["co.reactivate.fortune"])
+        tap(app.buttons["co.delete.fortune"])
+        let confirmation = app.alerts["誤登録を削除しますか？"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
+        tap(confirmation.buttons["キャンセル"])
+        assertHittable(app.buttons["co.withdraw.fortune"])
+        tap(app.buttons["co.delete.fortune"])
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
+        tap(confirmation.buttons["削除"])
+        XCTAssertTrue(app.staticTexts["登録されたCOはありません。"].waitForExistence(timeout: 10))
+        tap(app.buttons["co.done"])
+        // 役職が消えた状態では同じ役職を改めて登録できることを確認する。
+        tap(seat)
+        waitForValue("占い師 CO", of: seat)
     }
 
     /// Debug のテスト起動フラグを渡して空の専用名簿で開始する。Release 構成では実データ保護のため実行しない。

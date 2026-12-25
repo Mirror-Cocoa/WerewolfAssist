@@ -60,11 +60,49 @@ final class DiscussionViewModel: ObservableObject {
     }
 
     @discardableResult
+    /// 選択中の操作をモデルに委譲し、変更時のみ盤面を再生成する。
     func tapSeat(_ id: UUID) -> DiscussionRoleInput.TapOutcome {
         guard dayPicker == nil else { return .ignored }
         let outcome = roleInput.tap(playerID: id, in: session)
         if outcome == .updated { refreshPresentation() }
         return outcome
+    }
+
+    /// 管理画面で選択できるCO。撤回済みも再CO・誤登録訂正の対象にする。
+    func claims(for id: UUID) -> [RoleCO] { session.claims(for: id) }
+
+    /// 指定のCOを撤回して盤面と結果表を更新する。結果は削除しない。
+    @discardableResult
+    func withdrawCO(playerID: UUID, role: Role) -> Bool {
+        guard dayPicker == nil, session.withdrawCO(playerID: playerID, role: role) else { return false }
+        refreshAfterCOChange()
+        return true
+    }
+
+    /// 同じCOを再度有効にする。2役職の制約に反する場合は変更しない。
+    @discardableResult
+    func reactivateCO(playerID: UUID, role: Role) -> Bool {
+        guard dayPicker == nil,
+              session.claims(for: playerID).contains(where: { $0.role == role && !$0.isActive }),
+              session.recordCO(playerID: playerID, role: role) else { return false }
+        refreshAfterCOChange()
+        return true
+    }
+
+    /// 確認済みの誤登録削除をモデルへ委譲し、その役職の結果だけを消す。
+    @discardableResult
+    func deleteCO(playerID: UUID, role: Role) -> Bool {
+        guard dayPicker == nil, session.deleteCO(playerID: playerID, role: role) else { return false }
+        refreshAfterCOChange()
+        return true
+    }
+
+    /// 最後の有効COが消えた場合に判定入力をCOモードへ戻し、表示と操作可否を同期する。
+    private func refreshAfterCOChange() {
+        if roleInput.action != .co && !resultsEnabled && roleInput.role != .none {
+            roleInput.selectAction(.co)
+        }
+        refreshPresentation()
     }
 
     func canDrag(from id: UUID) -> Bool {

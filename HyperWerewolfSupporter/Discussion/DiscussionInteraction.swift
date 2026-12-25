@@ -10,7 +10,7 @@ enum DiscussionAction: String {
 }
 
 struct DiscussionRoleInput {
-    enum TapOutcome: Equatable { case ignored, updated, resultLimit }
+    enum TapOutcome: Equatable { case ignored, updated }
 
     private(set) var role: Role = .none
     private(set) var action: DiscussionAction = .none
@@ -37,14 +37,10 @@ struct DiscussionRoleInput {
         return !session.claimants(for: role).isEmpty
     }
 
+    /// 選択中の役職・操作に従い、COまたは霊能結果の入力をモデルへ委譲する。
     func tap(playerID: UUID, in session: GameSession) -> TapOutcome {
         if action == .co {
             if session.recordCO(playerID: playerID, role: role) { return .updated }
-            if (role == .fortune || role == .spirit),
-               session.claimants(for: role).count >= GameSession.maxResultClaimants,
-               !session.claimants(for: role).contains(playerID) {
-                return .resultLimit
-            }
         } else if role == .spirit {
             let result: SpiritResultType
             switch action {
