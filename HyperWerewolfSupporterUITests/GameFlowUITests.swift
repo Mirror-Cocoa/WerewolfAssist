@@ -1,0 +1,165 @@
+import XCTest
+
+/// 実際のアプリを別プロセスとして起動し、主要な画面遷移と操作を検証する。
+final class GameFlowUITests: XCTestCase {
+    /// 名簿が空の状態で対戦を始めると警告が出て、確認後はタイトルへ戻ることを検証する。
+    @MainActor
+    func testCannotStartWithoutParticipants() throws {
+        let app = try launchIsolatedApp()
+        tap(app.buttons["title.startGame"])
+
+        let alert = app.alerts["参加者が未登録です"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        tap(alert.buttons["確認"])
+        assertHittable(app.buttons["title.startGame"])
+        XCTAssertFalse(app.buttons["discussion.end"].exists)
+    }
+
+    /// 参加者登録から本人指定、初期配置、議論タイマー、終了までを実際の画面操作で確認する。
+    /// 対戦終了後も同じ起動中の名簿が維持されることを検証する。
+    @MainActor
+    func testRegisterParticipantsAndCompleteGame() throws {
+        let app = try launchIsolatedApp()
+        let names = ["UI Alice", "UI Bob", "UI Carol", "UI Dave"]
+
+        tap(app.buttons["title.manageParticipants"])
+        tap(app.buttons["participants.editToggle"])
+        for name in names {
+            register(name, in: app)
+        }
+        tap(app.buttons["participants.editToggle"])
+
+        let yourRow = row(named: names[0], prefix: "participants.row.", listID: "participants.list", in: app)
+        yourRow.press(forDuration: 0.8)
+        waitForValue("あなた", of: yourRow)
+        XCTAssertFalse(app.textFields["participants.nameInput"].exists, "長押しで名前編集が開かないこと")
+
+        // 標準のナビゲーションバーの戻るボタンを使う。文言はOSや言語で異なるため依存しない。
+        let navBar = app.navigationBars["参加者登録"]
+        let back = navBar.buttons.matching(NSPredicate(
+            format: "identifier != %@ AND identifier != %@", "participants.editToggle", "participants.add"
+        )).firstMatch
+        tap(back)
+        tap(app.buttons["title.startGame"])
+
+        let countField = app.textFields["setup.input"]
+        tap(countField)
+        countField.typeText("4")
+        tap(app.buttons["setup.confirmInput"])
+
+        let next = app.buttons["setup.next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        XCTAssertFalse(next.isEnabled, "本人だけでは対戦を開始できないこと")
+
+        for name in names.dropFirst() {
+            let participant = row(named: name, prefix: "setup.row.", listID: "setup.list", in: app)
+            tap(participant)
+            waitForValue("選択済み", of: participant)
+        }
+
+        XCTAssertTrue(next.isEnabled, "必要人数を選んだら対戦を開始できること")
+        tap(next)
+        let end = app.buttons["discussion.end"]
+        assertHittable(end)
+
+        // タイマーは秒数の厳密な計算ではなく、開始・一時停止・停止のUI操作を確認する。
+        let toggle = app.buttons["discussion.timer.toggle"]
+        waitForLabel("開始", of: toggle)
+        tap(toggle)
+        waitForLabel("一時停止", of: toggle)
+        tap(toggle)
+        waitForLabel("開始", of: toggle)
+        tap(toggle)
+        waitForLabel("一時停止", of: toggle)
+        tap(app.buttons["discussion.timer.stop"])
+        waitForLabel("開始", of: toggle)
+
+        tap(end)
+        assertHittable(app.buttons["title.startGame"])
+        XCTAssertFalse(end.exists, "終了した対戦の画面が残っていないこと")
+
+        // 名簿は対戦セッションとは別に保持されているため、再度開いても本人指定が残る。
+        tap(app.buttons["title.manageParticipants"])
+        let saved = row(named: names[0], prefix: "participants.row.", listID: "participants.list", in: app)
+        waitForValue("あなた", of: saved)
+    }
+
+    /// Debug のテスト起動フラグを渡して空の専用名簿で開始する。Release 構成では実データ保護のため実行しない。
+    @MainActor
+    private func launchIsolatedApp() throws -> XCUIApplication {
+        continueAfterFailure = false
+        #if DEBUG
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing"]
+        app.launch()
+        assertHittable(app.buttons["title.startGame"])
+        return app
+        #else
+        throw XCTSkip("UIテストは専用名簿を利用できる Debug で実行してください")
+        #endif
+    }
+
+    /// 参加者追加シートに入力し、保存によってシートが閉じるまで待つ。
+    @MainActor
+    private func register(_ name: String, in app: XCUIApplication) {
+        tap(app.buttons["participants.add"])
+        let field = app.textFields["participants.nameInput"]
+        tap(field)
+        field.typeText(name)
+        tap(app.buttons["participants.saveName"])
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 10), .completed, "名前入力シートが閉じること")
+    }
+
+    /// UUID を含む行識別子と入力した名前を組み合わせて行を探す。小さい画面では一覧をスクロールする。
+    @MainActor
+    private func row(named name: String, prefix: String, listID: String, in app: XCUIApplication) -> XCUIElement {
+        let element = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label == %@", prefix, name
+        )).firstMatch
+        let list = app.descendants(matching: .any).matching(identifier: listID).firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 10), "参加者一覧が表示されること")
+        // 一覧の現在のスクロール位置は決め打ちせず、上下をそれぞれ最大4回探索する。
+        for _ in 0..<4 where !element.exists || !element.isHittable {
+            list.swipeDown()
+        }
+        for _ in 0..<4 where !element.exists || !element.isHittable {
+            list.swipeUp()
+        }
+        assertHittable(element)
+        return element
+    }
+
+    /// 画面遷移・シート表示の完了を待ち、操作可能な要素だけをタップする。
+    @MainActor
+    private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        assertHittable(element, file: file, line: line)
+        element.tap()
+    }
+
+    /// 要素が存在し、操作できる状態になるまで待つ。固定時間の sleep に依存しない。
+    @MainActor
+    private func assertHittable(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND hittable == true"), object: element
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed,
+                       "画面上で操作可能になること: \(element)", file: file, line: line)
+    }
+
+    /// ボタンのアクセシビリティラベルが期待する状態名になるまで待つ。
+    @MainActor
+    private func waitForLabel(_ label: String, of element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed,
+                       "ラベルが \(label) になること", file: file, line: line)
+    }
+
+    /// 参加者の本人指定や選択状態がアクセシビリティ値に反映されるまで待つ。
+    @MainActor
+    private func waitForValue(_ value: String, of element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed,
+                       "値が \(value) になること", file: file, line: line)
+    }
+}

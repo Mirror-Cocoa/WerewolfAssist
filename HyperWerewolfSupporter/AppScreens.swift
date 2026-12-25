@@ -1,10 +1,16 @@
 import SwiftUI
+import Foundation
 
 // 画面単位の StateObject が ViewModel の寿命を管理する。
 // 既存の表示用 View は ObservedObject のまま、ナビゲーションやシートを知らない。
 @MainActor
 struct ParticipantRegistrationScreen: View {
-    @StateObject private var viewModel = ParticipantRegistrationViewModel()
+    @StateObject private var viewModel: ParticipantRegistrationViewModel
+
+    /// 名簿の保存先を受け取り、画面の寿命に対応する ViewModel を生成する。
+    init(defaults: UserDefaults) {
+        _viewModel = StateObject(wrappedValue: ParticipantRegistrationViewModel(defaults: defaults))
+    }
 
     /// 参加者登録画面の内容と編集用ツールバーを構成する。初回表示・復帰時に保存済み名簿を読み込む。
     var body: some View {
@@ -20,12 +26,14 @@ struct ParticipantRegistrationScreen: View {
                             Image(systemName: "plus")
                         }
                         .accessibilityLabel("参加者を追加")
+                        .accessibilityIdentifier("participants.add")
                     }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(viewModel.isEditing ? "完了" : "追加・削除") {
                         viewModel.setEditing(!viewModel.isEditing)
                     }
+                    .accessibilityIdentifier("participants.editToggle")
                 }
             }
             .onAppear { viewModel.reload() }
@@ -34,7 +42,7 @@ struct ParticipantRegistrationScreen: View {
 
 @MainActor
 struct PlayerSetupScreen: View {
-    @StateObject private var viewModel = PlayerSetupViewModel()
+    @StateObject private var viewModel: PlayerSetupViewModel
     let onStart: (GameSession) -> Void
     let onBack: () -> Void
 
@@ -43,6 +51,13 @@ struct PlayerSetupScreen: View {
     @State private var returnAfterPrompt = false
     @State private var warning: SetupWarning?
     @State private var showWarning = false
+
+    /// 名簿の保存先と画面遷移のコールバックを受け取り、初期配置用 ViewModel を生成する。
+    init(defaults: UserDefaults, onStart: @escaping (GameSession) -> Void, onBack: @escaping () -> Void) {
+        _viewModel = StateObject(wrappedValue: PlayerSetupViewModel(defaults: defaults))
+        self.onStart = onStart
+        self.onBack = onBack
+    }
 
     /// 初期配置画面を構成し、参加者追加・人数入力・警告と「次へ」を状態に同期する。
     /// 人数入力に失敗・キャンセルした場合はシートが閉じた後でタイトルに戻る。
@@ -171,6 +186,7 @@ private struct SetupInputSheet: View {
                         .keyboardType(kind == .seatCount ? .numberPad : .default)
                         .submitLabel(.done)
                         .onSubmit(submit)
+                        .accessibilityIdentifier("setup.input")
                 } footer: {
                     Text(kind.message)
                 }
@@ -184,6 +200,7 @@ private struct SetupInputSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("OK", action: submit)
                         .disabled(isClosing)
+                        .accessibilityIdentifier("setup.confirmInput")
                 }
             }
             .alert(kind.errorTitle, isPresented: $showError) {
