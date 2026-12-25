@@ -29,7 +29,7 @@ xcodebuild -project HyperWerewolfSupporter.xcodeproj \
   test
 ```
 
-## テスト構成（46メソッド）
+## テスト構成（47メソッド）
 
 | ファイル | 件数 | 検証内容 |
 | --- | ---: | --- |
@@ -40,7 +40,7 @@ xcodebuild -project HyperWerewolfSupporter.xcodeproj \
 | PlayerSetupTests.swift | 4 | 人数・選択順・開始可否・二重開始防止 |
 | TitleRouteTests.swift | 1 | 型付きルート・遷移先・表示名 |
 | AppNavigationTests.swift | 6 | 戻る・重複遷移・参照同一性・対戦終了・新規開始・不正遷移 |
-| DiscussionInputTests.swift | 4 | 座席のジェスチャー判定、CO・占い・霊能入力、吊り噛みの原子的な進行、射影 |
+| DiscussionInputTests.swift | 5 | 座席のジェスチャー判定・長押しの境界と消費、CO・占い・霊能入力、吊り噛みの原子的な進行、射影 |
 | DiscussionViewModelTests.swift | 6 | 入力の委譲・動的結果表・撤回/再CO・日付・タイマー |
 | BoardLayoutTests.swift | 3 | 4〜16人の座席・ヒットテスト・表示境界・CO管理ペイン幅 |
 

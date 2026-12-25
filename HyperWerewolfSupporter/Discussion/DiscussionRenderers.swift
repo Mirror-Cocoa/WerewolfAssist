@@ -71,7 +71,13 @@ struct DiscussionBoardView: View {
     // GestureState は中断時にもリセットされる。操作の経過は State に保持し、終了時に消去する。
     private struct ActiveTouch {
         let id: UUID
+        let token = UUID()
         var touch: DiscussionSeatTouch
+
+        /// 押下ごとの一意なID。移動・消費でnilに変わり、待機タスクを自動キャンセルする。
+        var holdToken: UUID? {
+            touch.hasMoved || touch.longPressRecognized ? nil : token
+        }
     }
     @State private var activeTouch: ActiveTouch?
 
@@ -127,6 +133,9 @@ struct DiscussionBoardView: View {
             .onChange(of: pressedSeat) { id in
                 // OSによる入力中断など、onEndedが呼ばれない場合も操作をリセットする。
                 if id == nil { activeTouch = nil }
+            }
+            .task(id: activeTouch?.holdToken) { [token = activeTouch?.holdToken] in
+                await openCOWhenHeld(token: token)
             }
         }
     }
@@ -198,7 +207,7 @@ struct DiscussionBoardView: View {
     }
 
     /// 1つのジェスチャーでタップ・長押し・ドラッグを判定し、複数の認識器の競合を防ぐ。
-    /// 長押しの管理メニューは指を離した時点で開く。移動した指は短いタップとして扱わない。
+    /// 長押しは押下中の非同期タスクで確定し、離した後はCOを二重登録しない。
     private func seatGesture(slot: DiscussionBoardSlot, layout: DiscussionBoardLayout) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named("discussionBoard"))
             .updating($pressedSeat) { _, state, _ in
@@ -207,7 +216,7 @@ struct DiscussionBoardView: View {
             .updating($drag) { value, state, _ in
                 let moved = activeTouch?.touch.hasMoved == true
                     || hypot(value.translation.width, value.translation.height) >= DiscussionSeatTouch.movementThreshold
-                if moved, viewModel.canDrag(from: slot.id) {
+                if moved, activeTouch?.touch.longPressRecognized != true, viewModel.canDrag(from: slot.id) {
                     state = DragPreview(id: slot.id, location: value.location)
                 }
             }
@@ -225,14 +234,33 @@ struct DiscussionBoardView: View {
                 switch contact.touch.finish(at: value.time, translation: value.translation) {
                 case .tap:
                     tap(slot.id)
-                case .longPress:
-                    onManageCO(slot.id)
+                case .ignored:
+                    break
                 case .drag:
                     if let target = layout.playerID(at: value.location) {
                         viewModel.dropFortune(from: slot.id, to: target)
                     }
                 }
             }
+    }
+
+    /// 同じ指の押下が続き、移動しきい値を超えていなければ、0.5秒経過時点で管理ペインを開く。
+    /// task(id:) は指を離す・ドラッグする・画面が破棄されるとキャンセルされる。
+    /// 待機完了時にも押下IDと現在のジェスチャー状態を確認し、古い入力による誤表示を防ぐ。
+    private func openCOWhenHeld(token: UUID?) async {
+        guard let token, let initial = activeTouch, initial.holdToken == token else { return }
+        let deadline = initial.touch.startedAt.addingTimeInterval(DiscussionSeatTouch.longPressDuration)
+        let remaining = max(0, deadline.timeIntervalSinceNow)
+        do {
+            try await Task.sleep(nanoseconds: UInt64((remaining * 1_000_000_000).rounded(.up)))
+        } catch {
+            return
+        }
+        guard !Task.isCancelled, var contact = activeTouch, contact.holdToken == token,
+              pressedSeat == contact.id, contact.touch.recognizeLongPress() else { return }
+        // 先に消費済みへ遷移し、ペイン表示による入力中断やその後の指の移動・解放で再実行しない。
+        activeTouch = contact
+        onManageCO(contact.id)
     }
 
 }

@@ -113,7 +113,8 @@ final class GameFlowUITests: XCTestCase {
         waitForValue("U○", of: target)
 
         let seatFrame = seat.frame
-        seat.press(forDuration: 0.8)
+        // 長押しの後に指を移動して離しても、押下中にペインが開いており、占いドラッグに変化しないこと。
+        seat.press(forDuration: 0.9, thenDragTo: target)
         let pane = app.descendants(matching: .any).matching(identifier: "co.pane").firstMatch
         XCTAssertTrue(pane.waitForExistence(timeout: 10), "右側のCO管理ペインが開くこと")
         assertHittable(app.buttons["co.done"])

@@ -3,13 +3,14 @@ import Foundation
 /// 座席に触れてから指を離すまでの入力を1つの操作として判定する。
 /// 移動したことは指が元の位置に戻っても取り消さず、誤タップを防止する。
 struct DiscussionSeatTouch {
-    enum Outcome: Equatable { case tap, longPress, drag }
+    enum Outcome: Equatable { case tap, drag, ignored }
 
     static let movementThreshold: CGFloat = 10
     static let longPressDuration: TimeInterval = 0.5
 
     let startedAt: Date
     private(set) var hasMoved = false
+    private(set) var longPressRecognized = false
 
     /// 触れた時刻を基準に、新しい操作を開始する。
     init(startedAt: Date) {
@@ -18,14 +19,25 @@ struct DiscussionSeatTouch {
 
     /// 一度でも移動しきい値を超えたら、ドラッグとして扱う。
     mutating func recordMovement(_ translation: CGSize) {
+        guard !longPressRecognized else { return }
         hasMoved = hasMoved || hypot(translation.width, translation.height) >= Self.movementThreshold
     }
 
-    /// 指を離したとき、移動・長押し・短いタップを排他的に判定する。
+    /// 押下中に待機時間が満了した場合に一度だけ長押しを確定する。
+    /// しきい値を超えて移動した入力は、元の位置に戻っても長押しにしない。
+    mutating func recognizeLongPress() -> Bool {
+        guard !hasMoved, !longPressRecognized else { return false }
+        longPressRecognized = true
+        return true
+    }
+
+    /// 指を離したときは短いタップかドラッグだけを確定する。
+    /// 発火済みの長押しと、待機満了とほぼ同時の解放は他の操作に転用しない。
     mutating func finish(at time: Date, translation: CGSize) -> Outcome {
+        guard !longPressRecognized else { return .ignored }
         recordMovement(translation)
         if hasMoved { return .drag }
-        return time.timeIntervalSince(startedAt) >= Self.longPressDuration ? .longPress : .tap
+        return time.timeIntervalSince(startedAt) >= Self.longPressDuration ? .ignored : .tap
     }
 }
 
