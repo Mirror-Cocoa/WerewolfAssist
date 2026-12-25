@@ -66,6 +66,14 @@ struct DiscussionBoardView: View {
         let location: CGPoint
     }
     @GestureState private var drag: DragPreview? = nil
+    @GestureState private var pressedSeat: UUID? = nil
+
+    // GestureState は中断時にもリセットされる。操作の経過は State に保持し、終了時に消去する。
+    private struct ActiveTouch {
+        let id: UUID
+        var touch: DiscussionSeatTouch
+    }
+    @State private var activeTouch: ActiveTouch?
 
     /// 座席の描画・状態表示・ジェスチャーをUUID単位で結び付ける。
     var body: some View {
@@ -91,7 +99,6 @@ struct DiscussionBoardView: View {
                             .frame(width: slot.frame.width, height: slot.frame.height)
                             .contentShape(Rectangle())
                             .gesture(seatGesture(slot: slot, layout: layout))
-                            .position(x: slot.frame.midX, y: slot.frame.midY)
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel(Text(viewModel.name(of: seat.id)))
                             .accessibilityValue(Text(statusDescription(seat)))
@@ -99,6 +106,8 @@ struct DiscussionBoardView: View {
                             .accessibilityIdentifier("discussion.seat.\(seat.id.uuidString)")
                             .accessibilityAction { tap(seat.id) }
                             .accessibilityAction(named: Text("COを管理")) { onManageCO(seat.id) }
+                            // 座席サイズのアクセシビリティ要素を作ってから盤面上に配置する。
+                            .position(x: slot.frame.midX, y: slot.frame.midY)
                     }
                 }
                 if let preview = drag,
@@ -115,6 +124,10 @@ struct DiscussionBoardView: View {
             .frame(width: geometry.size.width, height: geometry.size.height)
             .coordinateSpace(name: "discussionBoard")
             .clipped()
+            .onChange(of: pressedSeat) { id in
+                // OSによる入力中断など、onEndedが呼ばれない場合も操作をリセットする。
+                if id == nil { activeTouch = nil }
+            }
         }
     }
 
@@ -184,29 +197,40 @@ struct DiscussionBoardView: View {
         viewModel.tapSeat(id)
     }
 
-    /// 静止した長押しを優先し、移動を伴うドラッグ、短いタップと排他的に認識する。
-    /// ドラッグのプレビューは終了・中断時に GestureState が自動で消去する。
+    /// 1つのジェスチャーでタップ・長押し・ドラッグを判定し、複数の認識器の競合を防ぐ。
+    /// 長押しの管理メニューは指を離した時点で開く。移動した指は短いタップとして扱わない。
     private func seatGesture(slot: DiscussionBoardSlot, layout: DiscussionBoardLayout) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.5, maximumDistance: 5)
-            .exclusively(before:
-                DragGesture(minimumDistance: 5, coordinateSpace: .named("discussionBoard"))
-                    .exclusively(before: TapGesture())
-            )
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("discussionBoard"))
+            .updating($pressedSeat) { _, state, _ in
+                state = slot.id
+            }
             .updating($drag) { value, state, _ in
-                if case .second(.first(let movement)) = value, viewModel.canDrag(from: slot.id) {
-                    state = DragPreview(id: slot.id, location: movement.location)
+                let moved = activeTouch?.touch.hasMoved == true
+                    || hypot(value.translation.width, value.translation.height) >= DiscussionSeatTouch.movementThreshold
+                if moved, viewModel.canDrag(from: slot.id) {
+                    state = DragPreview(id: slot.id, location: value.location)
                 }
             }
+            .onChanged { value in
+                var contact = activeTouch?.id == slot.id ? activeTouch : nil
+                if contact == nil {
+                    contact = ActiveTouch(id: slot.id, touch: DiscussionSeatTouch(startedAt: value.time))
+                }
+                contact?.touch.recordMovement(value.translation)
+                activeTouch = contact
+            }
             .onEnded { value in
-                switch value {
-                case .first(let succeeded):
-                    if succeeded { onManageCO(slot.id) }
-                case .second(.first(let movement)):
-                    if let target = layout.playerID(at: movement.location) {
+                guard var contact = activeTouch, contact.id == slot.id else { return }
+                activeTouch = nil
+                switch contact.touch.finish(at: value.time, translation: value.translation) {
+                case .tap:
+                    tap(slot.id)
+                case .longPress:
+                    onManageCO(slot.id)
+                case .drag:
+                    if let target = layout.playerID(at: value.location) {
                         viewModel.dropFortune(from: slot.id, to: target)
                     }
-                case .second(.second(_)):
-                    tap(slot.id)
                 }
             }
     }

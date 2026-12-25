@@ -3,6 +3,26 @@ import Foundation
 @testable import HyperWerewolfSupporter
 
 final class DiscussionInputTests: XCTestCase {
+    /// 同じ座席のタップ・長押し・ドラッグを区別し、ドラッグ後に元の位置へ戻ってもCOを登録しないことを検証する。
+    func testSeatTouchDistinguishesTapLongPressAndDrag() {
+        let start = Date(timeIntervalSince1970: 100)
+        var tap = DiscussionSeatTouch(startedAt: start)
+        XCTAssertEqual(tap.finish(at: start.addingTimeInterval(0.1), translation: .zero), .tap)
+
+        var hold = DiscussionSeatTouch(startedAt: start)
+        XCTAssertEqual(hold.finish(at: start.addingTimeInterval(0.5),
+                                   translation: CGSize(width: 3, height: 4)), .longPress)
+
+        var drag = DiscussionSeatTouch(startedAt: start)
+        drag.recordMovement(CGSize(width: 6, height: 8))
+        XCTAssertTrue(drag.hasMoved)
+        XCTAssertEqual(drag.finish(at: start.addingTimeInterval(0.2), translation: .zero), .drag)
+
+        var movedOnRelease = DiscussionSeatTouch(startedAt: start)
+        XCTAssertEqual(movedOnRelease.finish(at: start.addingTimeInterval(0.7),
+                                             translation: CGSize(width: 20, height: 0)), .drag)
+    }
+
     /// 判定操作と、固定行番号に依存しない結果表への射影を検証する。
     func testRoleInputValidatesActionsAndProjectsResults() throws {
         let session = try TestFixtures.session(names: ["AliceLong", "Bob", "Carol", "David", "Eve", "Frank"])

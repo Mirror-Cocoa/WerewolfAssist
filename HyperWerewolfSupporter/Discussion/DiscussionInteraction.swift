@@ -1,5 +1,34 @@
 import Foundation
 
+/// 座席に触れてから指を離すまでの入力を1つの操作として判定する。
+/// 移動したことは指が元の位置に戻っても取り消さず、誤タップを防止する。
+struct DiscussionSeatTouch {
+    enum Outcome: Equatable { case tap, longPress, drag }
+
+    static let movementThreshold: CGFloat = 10
+    static let longPressDuration: TimeInterval = 0.5
+
+    let startedAt: Date
+    private(set) var hasMoved = false
+
+    /// 触れた時刻を基準に、新しい操作を開始する。
+    init(startedAt: Date) {
+        self.startedAt = startedAt
+    }
+
+    /// 一度でも移動しきい値を超えたら、ドラッグとして扱う。
+    mutating func recordMovement(_ translation: CGSize) {
+        hasMoved = hasMoved || hypot(translation.width, translation.height) >= Self.movementThreshold
+    }
+
+    /// 指を離したとき、移動・長押し・短いタップを排他的に判定する。
+    mutating func finish(at time: Date, translation: CGSize) -> Outcome {
+        recordMovement(translation)
+        if hasMoved { return .drag }
+        return time.timeIntervalSince(startedAt) >= Self.longPressDuration ? .longPress : .tap
+    }
+}
+
 // ゲームの入力規則は UIKit のジェスチャー・ピッカーとは独立させる。
 enum DiscussionAction: String {
     case co = "CO"

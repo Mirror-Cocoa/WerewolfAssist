@@ -63,7 +63,7 @@ final class GameFlowUITests: XCTestCase {
         assertHittable(end)
 
         // 長押しとタップの役割分担、撤回・再CO・削除確認の主要導線を検証する。
-        try exerciseCOManagement(in: app, playerName: names[0])
+        try exerciseCOManagement(in: app, playerName: names[0], targetName: names[1])
 
         // タイマーは秒数の厳密な計算ではなく、開始・一時停止・停止のUI操作を確認する。
         let toggle = app.buttons["discussion.timer.toggle"]
@@ -88,9 +88,9 @@ final class GameFlowUITests: XCTestCase {
     }
 
     /// 通常タップでCOし、長押しから撤回・再CO・誤登録削除を操作する。
-    /// 確認ダイアログのキャンセルでCOが残ることも実画面から検証する。
+    /// 占いのドラッグ・確認ダイアログのキャンセル・撤回による判定の保持も実画面から検証する。
     @MainActor
-    private func exerciseCOManagement(in app: XCUIApplication, playerName: String) throws {
+    private func exerciseCOManagement(in app: XCUIApplication, playerName: String, targetName: String) throws {
         let seat = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier BEGINSWITH %@ AND label == %@", "discussion.seat.", playerName
         )).firstMatch
@@ -98,11 +98,26 @@ final class GameFlowUITests: XCTestCase {
         tap(app.buttons["discussion.role.fortune"])
         tap(seat)
         waitForValue("占い師 CO", of: seat)
+        // CO登録後の短いタップで管理シートを開かないことを確認する。
+        tap(seat)
+        XCTAssertFalse(app.buttons["co.done"].exists)
+        waitForValue("占い師 CO", of: seat)
+
+        // 実際の座席間ドラッグで判定を入力し、長押しと競合しないことを確認する。
+        let target = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label == %@", "discussion.seat.", targetName
+        )).firstMatch
+        assertHittable(target)
+        tap(app.buttons["discussion.action.白"])
+        seat.press(forDuration: 0.05, thenDragTo: target)
+        waitForValue("U○", of: target)
+
         seat.press(forDuration: 0.8)
         tap(app.buttons["co.withdraw.fortune"])
         assertHittable(app.buttons["co.reactivate.fortune"])
         tap(app.buttons["co.done"])
         waitForValue("占い師 撤回済み", of: seat)
+        waitForValue("U○(撤)", of: target)
 
         seat.press(forDuration: 0.8)
         tap(app.buttons["co.reactivate.fortune"])

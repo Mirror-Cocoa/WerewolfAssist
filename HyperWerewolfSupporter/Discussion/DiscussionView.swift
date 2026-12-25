@@ -150,6 +150,7 @@ struct DiscussionView: View {
                 .buttonStyle(.plain)
                 .disabled(!enabled)
                 .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("discussion.action.\(action.rawValue)")
             }
         }
     }
