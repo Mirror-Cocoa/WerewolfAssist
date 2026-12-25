@@ -7,15 +7,23 @@ struct DiscussionSeatTouch {
 
     static let movementThreshold: CGFloat = 10
     // 占い入力で指を置いてからドラッグする余裕を確保する。
-    static let longPressDuration: TimeInterval = 1.0
+    static let longPressDuration: Duration = .seconds(1)
 
-    let startedAt: Date
+    let startedAt: ContinuousClock.Instant
+    let holdDuration: Duration
     private(set) var hasMoved = false
     private(set) var longPressRecognized = false
 
-    /// 触れた時刻を基準に、新しい操作を開始する。
-    init(startedAt: Date) {
+    /// 同じ単調時計で取得した押下時刻を基準に、新しい操作を開始する。
+    /// 待機時間を注入できるようにし、異なる秒数でも成立時刻をテストする。
+    init(startedAt: ContinuousClock.Instant, holdDuration: Duration = Self.longPressDuration) {
         self.startedAt = startedAt
+        self.holdDuration = holdDuration
+    }
+
+    /// 指を押した時点から、指定された時間が経過するまでの期限。
+    var deadline: ContinuousClock.Instant {
+        startedAt.advanced(by: holdDuration)
     }
 
     /// 一度でも移動しきい値を超えたら、ドラッグとして扱う。
@@ -26,19 +34,19 @@ struct DiscussionSeatTouch {
 
     /// 押下中に待機時間が満了した場合に一度だけ長押しを確定する。
     /// しきい値を超えて移動した入力は、元の位置に戻っても長押しにしない。
-    mutating func recognizeLongPress() -> Bool {
-        guard !hasMoved, !longPressRecognized else { return false }
+    mutating func recognizeLongPress(at time: ContinuousClock.Instant) -> Bool {
+        guard time >= deadline, !hasMoved, !longPressRecognized else { return false }
         longPressRecognized = true
         return true
     }
 
     /// 指を離したときは短いタップかドラッグだけを確定する。
     /// 発火済みの長押しと、待機満了とほぼ同時の解放は他の操作に転用しない。
-    mutating func finish(at time: Date, translation: CGSize) -> Outcome {
+    mutating func finish(at time: ContinuousClock.Instant, translation: CGSize) -> Outcome {
         guard !longPressRecognized else { return .ignored }
         recordMovement(translation)
         if hasMoved { return .drag }
-        return time.timeIntervalSince(startedAt) >= Self.longPressDuration ? .ignored : .tap
+        return time >= deadline ? .ignored : .tap
     }
 }
 

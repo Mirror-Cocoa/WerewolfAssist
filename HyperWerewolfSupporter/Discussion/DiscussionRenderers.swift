@@ -80,6 +80,8 @@ struct DiscussionBoardView: View {
         }
     }
     @State private var activeTouch: ActiveTouch?
+    // ジェスチャーのイベント時刻や端末の壁時計と混ぜず、押下・待機・解放を同一の単調時計で測る。
+    private let holdClock = ContinuousClock()
 
     /// 座席の描画・状態表示・ジェスチャーをUUID単位で結び付ける。
     var body: some View {
@@ -223,7 +225,7 @@ struct DiscussionBoardView: View {
             .onChanged { value in
                 var contact = activeTouch?.id == slot.id ? activeTouch : nil
                 if contact == nil {
-                    contact = ActiveTouch(id: slot.id, touch: DiscussionSeatTouch(startedAt: value.time))
+                    contact = ActiveTouch(id: slot.id, touch: DiscussionSeatTouch(startedAt: holdClock.now))
                 }
                 contact?.touch.recordMovement(value.translation)
                 activeTouch = contact
@@ -231,7 +233,7 @@ struct DiscussionBoardView: View {
             .onEnded { value in
                 guard var contact = activeTouch, contact.id == slot.id else { return }
                 activeTouch = nil
-                switch contact.touch.finish(at: value.time, translation: value.translation) {
+                switch contact.touch.finish(at: holdClock.now, translation: value.translation) {
                 case .tap:
                     tap(slot.id)
                 case .ignored:
@@ -249,15 +251,14 @@ struct DiscussionBoardView: View {
     /// 待機完了時にも押下IDと現在のジェスチャー状態を確認し、古い入力による誤表示を防ぐ。
     private func openCOWhenHeld(token: UUID?) async {
         guard let token, let initial = activeTouch, initial.holdToken == token else { return }
-        let deadline = initial.touch.startedAt.addingTimeInterval(DiscussionSeatTouch.longPressDuration)
-        let remaining = max(0, deadline.timeIntervalSinceNow)
         do {
-            try await Task.sleep(nanoseconds: UInt64((remaining * 1_000_000_000).rounded(.up)))
+            // 同一の単調時計の期限まで待つ。イベントのDateとDate()の差で待機値を計算しない。
+            try await holdClock.sleep(until: initial.touch.deadline, tolerance: .zero)
         } catch {
             return
         }
         guard !Task.isCancelled, var contact = activeTouch, contact.holdToken == token,
-              pressedSeat == contact.id, contact.touch.recognizeLongPress() else { return }
+              pressedSeat == contact.id, contact.touch.recognizeLongPress(at: holdClock.now) else { return }
         // 先に消費済みへ遷移し、ペイン表示による入力中断やその後の指の移動・解放で再実行しない。
         activeTouch = contact
         onManageCO(contact.id)

@@ -109,6 +109,9 @@ final class GameFlowUITests: XCTestCase {
         )).firstMatch
         assertHittable(target)
         tap(app.buttons["discussion.action.白"])
+        // 短時間だけ静止して指を離しても、期限前に長押しが成立しないこと。
+        seat.press(forDuration: 0.55)
+        XCTAssertFalse(app.buttons["co.done"].exists, "1秒未満ではペインを開かないこと")
         // 旧0.5秒しきい値を越えてからドラッグしても、ペインを開かず占い結果を登録する。
         seat.press(forDuration: 0.65, thenDragTo: target)
         waitForValue("U○", of: target)

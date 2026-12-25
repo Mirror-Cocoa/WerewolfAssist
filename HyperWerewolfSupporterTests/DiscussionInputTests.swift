@@ -5,47 +5,57 @@ import Foundation
 final class DiscussionInputTests: XCTestCase {
     /// 同じ座席のタップ・長押し・ドラッグを区別し、ドラッグ後に元の位置へ戻ってもCOを登録しないことを検証する。
     func testSeatTouchDistinguishesTapLongPressAndDrag() {
-        let start = Date(timeIntervalSince1970: 100)
+        let start = ContinuousClock().now
         var tap = DiscussionSeatTouch(startedAt: start)
-        XCTAssertEqual(tap.finish(at: start.addingTimeInterval(0.1), translation: .zero), .tap)
+        XCTAssertEqual(tap.finish(at: start.advanced(by: .milliseconds(100)), translation: .zero), .tap)
 
         var hold = DiscussionSeatTouch(startedAt: start)
         hold.recordMovement(CGSize(width: 3, height: 4))
-        XCTAssertTrue(hold.recognizeLongPress(), "押下中に長押しが確定すること")
-        XCTAssertFalse(hold.recognizeLongPress(), "同じ押下で再度確定しないこと")
-        XCTAssertEqual(hold.finish(at: start.addingTimeInterval(1.2),
+        XCTAssertTrue(hold.recognizeLongPress(at: start.advanced(by: .seconds(1))), "押下中に長押しが確定すること")
+        XCTAssertFalse(hold.recognizeLongPress(at: start.advanced(by: .seconds(2))), "同じ押下で再度確定しないこと")
+        XCTAssertEqual(hold.finish(at: start.advanced(by: .milliseconds(1200)),
                                    translation: CGSize(width: 20, height: 0)), .ignored)
 
         var drag = DiscussionSeatTouch(startedAt: start)
         drag.recordMovement(CGSize(width: 6, height: 8))
         XCTAssertTrue(drag.hasMoved)
-        XCTAssertFalse(drag.recognizeLongPress(), "移動後に長押しタスクが発火しても拒否すること")
-        XCTAssertEqual(drag.finish(at: start.addingTimeInterval(0.2), translation: .zero), .drag)
+        XCTAssertFalse(drag.recognizeLongPress(at: start.advanced(by: .seconds(2))), "移動後に長押しタスクが発火しても拒否すること")
+        XCTAssertEqual(drag.finish(at: start.advanced(by: .milliseconds(200)), translation: .zero), .drag)
 
         var movedOnRelease = DiscussionSeatTouch(startedAt: start)
-        XCTAssertEqual(movedOnRelease.finish(at: start.addingTimeInterval(0.7),
+        XCTAssertEqual(movedOnRelease.finish(at: start.advanced(by: .milliseconds(700)),
                                              translation: CGSize(width: 20, height: 0)), .drag)
     }
 
-    /// 待機が完了する前に押下を離した場合、長時間経過していても遅れてペインを開いたりCOを登録したりしない。
+    /// 待機が完了する前に押下を離した場合、期限を過ぎても遅れてペインを開いたりCOを登録したりしない。
     func testSeatTouchReleaseDoesNotTriggerLongPressAfterDeadline() {
-        let start = Date(timeIntervalSince1970: 100)
+        let start = ContinuousClock().now
         var touch = DiscussionSeatTouch(startedAt: start)
-        XCTAssertEqual(touch.finish(at: start.addingTimeInterval(1.0), translation: .zero), .ignored)
+        XCTAssertEqual(touch.finish(at: start.advanced(by: .seconds(1)), translation: .zero), .ignored)
         XCTAssertFalse(touch.longPressRecognized)
     }
 
     /// 旧しきい値の0.5秒を超えてから移動してもドラッグになり、1秒未満の解放は長押しにならない。
     func testSeatTouchAllowsSlowerFortuneDragBeforeOneSecond() {
-        let start = Date(timeIntervalSince1970: 100)
-        XCTAssertEqual(DiscussionSeatTouch.longPressDuration, 1.0)
+        let start = ContinuousClock().now
+        XCTAssertEqual(DiscussionSeatTouch.longPressDuration, .seconds(1))
         var shortTouch = DiscussionSeatTouch(startedAt: start)
-        XCTAssertEqual(shortTouch.finish(at: start.addingTimeInterval(0.7), translation: .zero), .tap)
+        XCTAssertEqual(shortTouch.finish(at: start.advanced(by: .milliseconds(700)), translation: .zero), .tap)
         var drag = DiscussionSeatTouch(startedAt: start)
         drag.recordMovement(CGSize(width: 12, height: 0))
-        XCTAssertFalse(drag.recognizeLongPress())
-        XCTAssertEqual(drag.finish(at: start.addingTimeInterval(1.2),
+        XCTAssertFalse(drag.recognizeLongPress(at: start.advanced(by: .seconds(2))))
+        XCTAssertEqual(drag.finish(at: start.advanced(by: .milliseconds(1200)),
                                    translation: CGSize(width: 30, height: 0)), .drag)
+    }
+
+    /// 5秒を指定した際に0.5秒や4.999秒で誤発火せず、厳密な期限に到達して初めて成立すること。
+    func testSeatTouchHonorsConfiguredDurationEvenIfTimerFiresEarly() {
+        let start = ContinuousClock().now
+        var touch = DiscussionSeatTouch(startedAt: start, holdDuration: .seconds(5))
+        XCTAssertEqual(touch.deadline, start.advanced(by: .seconds(5)))
+        XCTAssertFalse(touch.recognizeLongPress(at: start.advanced(by: .milliseconds(500))))
+        XCTAssertFalse(touch.recognizeLongPress(at: start.advanced(by: .milliseconds(4999))))
+        XCTAssertTrue(touch.recognizeLongPress(at: start.advanced(by: .seconds(5))))
     }
 
     /// 判定操作と、固定行番号に依存しない結果表への射影を検証する。
