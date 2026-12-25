@@ -109,12 +109,15 @@ final class GameFlowUITests: XCTestCase {
         )).firstMatch
         assertHittable(target)
         tap(app.buttons["discussion.action.白"])
-        seat.press(forDuration: 0.05, thenDragTo: target)
+        // 旧0.5秒しきい値を越えてからドラッグしても、ペインを開かず占い結果を登録する。
+        seat.press(forDuration: 0.65, thenDragTo: target)
         waitForValue("U○", of: target)
+        XCTAssertFalse(app.buttons["co.done"].exists)
 
+        // 黒の入力モードのままCOを撤回でき、長押し後に移動しても既存の白結果を上書きしない。
+        tap(app.buttons["discussion.action.黒"])
         let seatFrame = seat.frame
-        // 長押しの後に指を移動して離しても、押下中にペインが開いており、占いドラッグに変化しないこと。
-        seat.press(forDuration: 0.9, thenDragTo: target)
+        seat.press(forDuration: 1.35, thenDragTo: target)
         let pane = app.descendants(matching: .any).matching(identifier: "co.pane").firstMatch
         XCTAssertTrue(pane.waitForExistence(timeout: 10), "右側のCO管理ペインが開くこと")
         assertHittable(app.buttons["co.done"])
@@ -133,7 +136,7 @@ final class GameFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["discussion.end"].isEnabled, "閉じると対戦操作に戻れること")
         waitForValue("U○(撤)", of: target)
 
-        seat.press(forDuration: 0.8)
+        seat.press(forDuration: 1.35)
         tap(app.buttons["co.reactivate.fortune"])
         tapCOAction(app.buttons["co.delete.fortune"], in: app)
         let confirmation = app.alerts["誤登録を削除しますか？"]

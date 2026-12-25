@@ -13,7 +13,7 @@ final class DiscussionInputTests: XCTestCase {
         hold.recordMovement(CGSize(width: 3, height: 4))
         XCTAssertTrue(hold.recognizeLongPress(), "押下中に長押しが確定すること")
         XCTAssertFalse(hold.recognizeLongPress(), "同じ押下で再度確定しないこと")
-        XCTAssertEqual(hold.finish(at: start.addingTimeInterval(0.8),
+        XCTAssertEqual(hold.finish(at: start.addingTimeInterval(1.2),
                                    translation: CGSize(width: 20, height: 0)), .ignored)
 
         var drag = DiscussionSeatTouch(startedAt: start)
@@ -31,8 +31,21 @@ final class DiscussionInputTests: XCTestCase {
     func testSeatTouchReleaseDoesNotTriggerLongPressAfterDeadline() {
         let start = Date(timeIntervalSince1970: 100)
         var touch = DiscussionSeatTouch(startedAt: start)
-        XCTAssertEqual(touch.finish(at: start.addingTimeInterval(0.5), translation: .zero), .ignored)
+        XCTAssertEqual(touch.finish(at: start.addingTimeInterval(1.0), translation: .zero), .ignored)
         XCTAssertFalse(touch.longPressRecognized)
+    }
+
+    /// 旧しきい値の0.5秒を超えてから移動してもドラッグになり、1秒未満の解放は長押しにならない。
+    func testSeatTouchAllowsSlowerFortuneDragBeforeOneSecond() {
+        let start = Date(timeIntervalSince1970: 100)
+        XCTAssertEqual(DiscussionSeatTouch.longPressDuration, 1.0)
+        var shortTouch = DiscussionSeatTouch(startedAt: start)
+        XCTAssertEqual(shortTouch.finish(at: start.addingTimeInterval(0.7), translation: .zero), .tap)
+        var drag = DiscussionSeatTouch(startedAt: start)
+        drag.recordMovement(CGSize(width: 12, height: 0))
+        XCTAssertFalse(drag.recognizeLongPress())
+        XCTAssertEqual(drag.finish(at: start.addingTimeInterval(1.2),
+                                   translation: CGSize(width: 30, height: 0)), .drag)
     }
 
     /// 判定操作と、固定行番号に依存しない結果表への射影を検証する。

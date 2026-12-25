@@ -6,7 +6,8 @@ struct DiscussionSeatTouch {
     enum Outcome: Equatable { case tap, drag, ignored }
 
     static let movementThreshold: CGFloat = 10
-    static let longPressDuration: TimeInterval = 0.5
+    // 占い入力で指を置いてからドラッグする余裕を確保する。
+    static let longPressDuration: TimeInterval = 1.0
 
     let startedAt: Date
     private(set) var hasMoved = false
