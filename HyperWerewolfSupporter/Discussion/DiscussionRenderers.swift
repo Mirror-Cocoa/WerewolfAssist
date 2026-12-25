@@ -15,6 +15,19 @@ enum DiscussionRoleStyle {
         }
     }
 
+    /// フッター専用の役職アイコン。盤面の短い漢字バッジとは分離し、選択操作を視覚的に識別しやすくする。
+    static func toolbarIcon(_ role: Role) -> String {
+        switch role {
+        case .fortune: return "🔮"
+        case .spirit: return "👻"
+        case .hunter: return "🪓"
+        case .sharer: return "🤝"
+        case .madman: return "🤡"
+        case .werewolf: return "🐺"
+        case .none: return ""
+        }
+    }
+
     static func name(_ role: Role) -> String {
         switch role {
         case .fortune: return "占い師"
@@ -298,14 +311,15 @@ struct DiscussionResultTableView: View, Equatable {
                                    height: cellHeight)
                             .background(row.isWithdrawn ? Color.gray.opacity(0.15) :
                                          header ? Color(red: 0.95, green: 0.95, blue: 0.98) : Color.white)
-                            .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.75), lineWidth: 1))
+                            .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.25), lineWidth: 0.5))
                         }
                     }
                 }
             }
         }
         .background(Color.white)
-        .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.8), lineWidth: 1))
+        .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.35), lineWidth: 0.5))
         .accessibilityLabel("議論の結果表")
+        .accessibilityIdentifier("discussion.results")
     }
 }

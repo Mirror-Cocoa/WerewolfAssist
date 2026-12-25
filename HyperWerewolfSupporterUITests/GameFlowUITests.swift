@@ -61,6 +61,13 @@ final class GameFlowUITests: XCTestCase {
         tap(next)
         let end = app.buttons["discussion.end"]
         assertHittable(end)
+        let seat = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label == %@", "discussion.seat.", names[0]
+        )).firstMatch
+        assertHittable(seat)
+
+        // 縦持ちの固定フッターと結果表を操作しても座席位置が変わらないことを検証する。
+        verifyPortraitDashboard(in: app, seat: seat)
 
         // 長押しとタップの役割分担、撤回・再CO・削除確認の主要導線を検証する。
         try exerciseCOManagement(in: app, playerName: names[0], targetName: names[1])
@@ -70,6 +77,11 @@ final class GameFlowUITests: XCTestCase {
         waitForLabel("開始", of: toggle)
         tap(toggle)
         waitForLabel("一時停止", of: toggle)
+
+        // 稼働中に横向きへ回転しても対戦とタイマーを維持し、広い領域では盤面と結果表を左右に並べる。
+        verifyLandscapeDashboard(in: app, seat: seat)
+        waitForValue("占い師 CO", of: seat)
+        waitForLabel("一時停止", of: toggle)
         tap(toggle)
         waitForLabel("開始", of: toggle)
         tap(toggle)
@@ -77,6 +89,11 @@ final class GameFlowUITests: XCTestCase {
         tap(app.buttons["discussion.timer.stop"])
         waitForLabel("開始", of: toggle)
 
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(waitForOrientation(in: app, landscape: false), "縦向きに戻れること")
+        assertHittable(end)
+        assertHittable(seat)
+        waitForValue("占い師 CO", of: seat)
         tap(end)
         assertHittable(app.buttons["title.startGame"])
         XCTAssertFalse(end.exists, "終了した対戦の画面が残っていないこと")
@@ -87,6 +104,89 @@ final class GameFlowUITests: XCTestCase {
         waitForValue("あなた", of: saved)
     }
 
+    /// 縦画面で机・結果表・役職フッターが共存し、役職変更や結果表スクロールで盤面を再配置しないこと。
+    @MainActor
+    private func verifyPortraitDashboard(in app: XCUIApplication, seat: XCUIElement) {
+        XCTAssertGreaterThan(app.frame.height, app.frame.width, "縦向きに対応すること")
+        let fortune = app.buttons["discussion.role.fortune"]
+        let spirit = app.buttons["discussion.role.spirit"]
+        let hunter = app.buttons["discussion.role.hunter"]
+        let initialFrame = seat.frame
+        // アイコンを絵文字に変更しても、読み上げ用の役職名と操作用の識別子を維持する。
+        for (button, roleName) in [(fortune, "占い師"), (spirit, "霊能者"), (hunter, "狩人")] {
+            assertHittable(button)
+            waitForLabel(roleName, of: button)
+            assertElementWithinScreen(button, in: app)
+            XCTAssertGreaterThan(button.frame.minY, initialFrame.maxY, "役職フッターが盤面より下にあること")
+        }
+
+        // CO登録を伴わないモード変更と結果表の横スクロールを行う。
+        tap(spirit)
+        assertSameFrame(seat.frame, initialFrame)
+
+        // 画面幅が小さい場合でも最後の役職へ横スクロールでアクセスできること。
+        let toolbar = app.scrollViews["discussion.roleToolbar"]
+        XCTAssertTrue(toolbar.waitForExistence(timeout: 10))
+        let wolf = app.buttons["discussion.role.werewolf"]
+        if !wolf.isHittable || !app.frame.contains(wolf.frame) { toolbar.swipeLeft() }
+        assertHittable(wolf)
+        tap(wolf)
+        assertSameFrame(seat.frame, initialFrame)
+        if !fortune.isHittable || !app.frame.contains(fortune.frame) { toolbar.swipeRight() }
+        assertHittable(fortune)
+        tap(fortune)
+        assertSameFrame(seat.frame, initialFrame)
+        let results = app.scrollViews["discussion.results"]
+        XCTAssertTrue(results.waitForExistence(timeout: 10), "結果表が独立したスクロール領域にあること")
+        let footerFrame = fortune.frame
+        results.swipeLeft()
+        assertSameFrame(seat.frame, initialFrame)
+        assertHittable(fortune)
+        assertSameFrame(fortune.frame, footerFrame)
+        results.swipeRight()
+        saveScreenshot(in: app, name: "議論画面・縦向き")
+    }
+
+    /// 横長の利用可能領域でも盤面・役職フッター・結果表が使え、対戦自体は同じまま維持されること。
+    @MainActor
+    private func verifyLandscapeDashboard(in app: XCUIApplication, seat: XCUIElement) {
+        XCUIDevice.shared.orientation = .landscapeRight
+        // iPhoneは片側の横向きを維持するため、端末回転方向と画面方向の違いに応じて反対側も試す。
+        if !waitForOrientation(in: app, landscape: true) {
+            XCUIDevice.shared.orientation = .landscapeLeft
+        }
+        XCTAssertTrue(waitForOrientation(in: app, landscape: true), "従来の横向きにも対応すること")
+        assertHittable(seat)
+        let fortune = app.buttons["discussion.role.fortune"]
+        assertHittable(fortune)
+        assertElementWithinScreen(fortune, in: app)
+        XCTAssertLessThan(seat.frame.midX, app.frame.midX, "横向きでは盤面を左側に配置")
+        let results = app.scrollViews["discussion.results"]
+        XCTAssertTrue(results.waitForExistence(timeout: 10))
+        saveScreenshot(in: app, name: "議論画面・横向き")
+    }
+
+    /// 回転アニメーションの完了を固定待ち時間ではなくアプリの表示領域の変化で判定する。
+    @MainActor
+    private func waitForOrientation(in app: XCUIApplication, landscape: Bool) -> Bool {
+        let predicate = NSPredicate { _, _ in
+            let frame = app.frame
+            return landscape ? frame.width > frame.height : frame.height > frame.width
+        }
+        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: app)
+        return XCTWaiter().wait(for: [expectation], timeout: 5) == .completed
+    }
+
+    /// 浮動小数の丸めを許容し、座席やフッターの位置と大きさが変わらないことを検証する。
+    @MainActor
+    private func assertSameFrame(_ actual: CGRect, _ expected: CGRect,
+                                 file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(actual.minX, expected.minX, accuracy: 1, file: file, line: line)
+        XCTAssertEqual(actual.minY, expected.minY, accuracy: 1, file: file, line: line)
+        XCTAssertEqual(actual.width, expected.width, accuracy: 1, file: file, line: line)
+        XCTAssertEqual(actual.height, expected.height, accuracy: 1, file: file, line: line)
+    }
+
     /// 通常タップでCOし、長押しから撤回・再CO・誤登録削除を操作する。
     /// 占いのドラッグ・確認ダイアログのキャンセル・撤回による判定の保持も実画面から検証する。
     @MainActor
@@ -95,9 +195,11 @@ final class GameFlowUITests: XCTestCase {
             format: "identifier BEGINSWITH %@ AND label == %@", "discussion.seat.", playerName
         )).firstMatch
         assertHittable(seat)
+        let beforeCO = seat.frame
         tap(app.buttons["discussion.role.fortune"])
         tap(seat)
         waitForValue("占い師 CO", of: seat)
+        assertSameFrame(seat.frame, beforeCO)
         // CO登録後の短いタップで管理ペインを開かないことを確認する。
         tap(seat)
         XCTAssertFalse(app.buttons["co.done"].exists)
@@ -126,14 +228,14 @@ final class GameFlowUITests: XCTestCase {
         let done = app.buttons["co.done"]
         assertHittable(done)
         waitForLabel("完了", of: done)
-        assertCOElementWithinScreen(done, in: app)
+        assertElementWithinScreen(done, in: app)
         // AXコンテナの幅は実際の描画幅と一致しない場合があるため、固定値ではなく操作領域を確認する。
         XCTAssertGreaterThan(done.frame.midX, app.frame.midX, "完了ボタンは画面の右側に表示する")
         XCTAssertFalse(app.buttons["discussion.end"].isEnabled, "ペイン表示中は対戦終了を無効にする")
         let note = app.staticTexts["co.note.fortune"]
         revealCOElement(note, in: app)
         waitForLabel("撤回しても過去の結果は保持されます。", of: note)
-        saveCOScreenshot(in: app, name: "CO管理・撤回前の説明文")
+        saveScreenshot(in: app, name: "CO管理・撤回前の説明文")
         let withdraw = app.buttons["co.withdraw.fortune"]
         revealCOElement(withdraw, in: app)
         waitForLabel("COを撤回する", of: withdraw)
@@ -143,7 +245,7 @@ final class GameFlowUITests: XCTestCase {
         waitForLabel("再COする", of: reactivate)
         revealCOElement(note, in: app)
         waitForLabel("撤回済みの結果を確認できます。再COすると結果入力ができます。", of: note)
-        saveCOScreenshot(in: app, name: "CO管理・撤回後の説明文")
+        saveScreenshot(in: app, name: "CO管理・撤回後の説明文")
         tap(done)
         waitForValue("占い師 撤回済み", of: seat)
         XCTAssertFalse(pane.exists, "完了でペインが閉じること")
@@ -193,7 +295,7 @@ final class GameFlowUITests: XCTestCase {
         }
         XCTAssertTrue(isCOElementVisible(element, in: scroll, app: app),
                       "スクロールで要素全体を確認できること: \(element)")
-        assertCOElementWithinScreen(element, in: app)
+        assertElementWithinScreen(element, in: app)
     }
 
     /// スクロール領域の境界と要素の位置を比較し、画面外や固定ヘッダーの裏に隠れていないかを調べる。
@@ -207,7 +309,7 @@ final class GameFlowUITests: XCTestCase {
 
     /// コンテナの設計幅ではなく、個々の要素のアクセシビリティ領域が画面内にあることを検証する。
     @MainActor
-    private func assertCOElementWithinScreen(_ element: XCUIElement, in app: XCUIApplication) {
+    private func assertElementWithinScreen(_ element: XCUIElement, in app: XCUIApplication) {
         XCTAssertTrue(element.exists)
         let frame = element.frame
         XCTAssertFalse(frame.isEmpty, "要素の表示領域があること")
@@ -215,9 +317,9 @@ final class GameFlowUITests: XCTestCase {
                       "ボタンや説明文が画面外にはみ出さないこと: \(element)")
     }
 
-    /// AX領域の検証だけでは文字の欠けを厳密に検出できないため、目視確認用の画面を結果に保存する。
+    /// AX領域の検証だけでは文字の欠けを厳密に検出できないため、画面構成とCOペインの目視確認用画像を残す。
     @MainActor
-    private func saveCOScreenshot(in app: XCUIApplication, name: String) {
+    private func saveScreenshot(in app: XCUIApplication, name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
@@ -230,9 +332,11 @@ final class GameFlowUITests: XCTestCase {
         continueAfterFailure = false
         #if DEBUG
         let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["--ui-testing"]
         app.launch()
         assertHittable(app.buttons["title.startGame"])
+        XCTAssertTrue(waitForOrientation(in: app, landscape: false), "縦持ちで起動できること")
         return app
         #else
         throw XCTSkip("UIテストは専用名簿を利用できる Debug で実行してください")

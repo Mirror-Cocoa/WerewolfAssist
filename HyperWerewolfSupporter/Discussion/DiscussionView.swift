@@ -6,17 +6,25 @@ struct DiscussionView: View {
     @Binding var coEditorID: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// 議論画面を従来の領域に描画し、CO管理は右側から重なるペインとして表示する。
-    /// overlay は背後のサイズ決定に参加しないため、座席や結果表が縮んだり再配置されたりしない。
+    /// Safe Area 内の本体と役職フッターを別領域に配置する。
+    /// CO管理はその全体に重ねるため、開閉しても背後の盤面や結果表が再配置されない。
     var body: some View {
         GeometryReader { geometry in
-            discussionContent(size: geometry.size)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .allowsHitTesting(coEditorID == nil)
-                .accessibilityHidden(coEditorID != nil)
-                .overlay(alignment: .trailing) {
-                    coManagementOverlay(availableWidth: geometry.size.width)
+            VStack(spacing: 0) {
+                GeometryReader { contentGeometry in
+                    discussionContent(layout: DiscussionDashboardLayout(size: contentGeometry.size))
                 }
+                .padding(8)
+
+                DiscussionRoleToolbar(selectedRole: viewModel.roleInput.role,
+                                      onSelect: { viewModel.selectRole($0) })
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .allowsHitTesting(coEditorID == nil)
+            .accessibilityHidden(coEditorID != nil)
+            .overlay(alignment: .trailing) {
+                coManagementOverlay(availableWidth: geometry.size.width)
+            }
         }
         .background(Color.white)
         .sheet(isPresented: Binding(get: { viewModel.dayPicker != nil },
@@ -25,25 +33,22 @@ struct DiscussionView: View {
         }
     }
 
-    /// 画面の縦横と幅に応じて盤面・操作欄を配置する。ペインの状態はサイズ計算に使わない。
+    /// 縦長の端末は上下、iPadなどの横長の領域では左右に配置する。
+    /// レイアウトは画面寸法から決め、選択役職や結果表の内容には依存させない。
     @ViewBuilder
-    private func discussionContent(size: CGSize) -> some View {
-        if size.width >= 440 && size.width >= size.height {
-            HStack(spacing: 8) {
+    private func discussionContent(layout: DiscussionDashboardLayout) -> some View {
+        if layout.sideBySide {
+            HStack(spacing: layout.sectionSpacing) {
                 board
-                    .frame(width: max(0, (size.width - 24) * 0.50))
-                controls
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(width: layout.boardSize.width, height: layout.boardSize.height)
+                details(layout: layout)
             }
-            .padding(8)
         } else {
-            VStack(spacing: 8) {
+            VStack(spacing: layout.sectionSpacing) {
                 board
-                    .frame(height: max(0, (size.height - 24) * 0.44))
-                controls
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(width: layout.boardSize.width, height: layout.boardSize.height)
+                details(layout: layout)
             }
-            .padding(8)
         }
     }
 
@@ -95,29 +100,46 @@ struct DiscussionView: View {
         }
     }
 
-    /// タイマー・日付・役職・入力操作と結果表を配置する。狭い画面でも操作部をスクロールできる構成にする。
-    private var controls: some View {
-        GeometryReader { geometry in
-            VStack(spacing: 6) {
-                // 小さい横画面でも結果表の領域を確保し、操作部分は必要に応じてスクロール。
-                ScrollView(.vertical) {
-                    VStack(spacing: 5) {
-                        timerControls
-                        calendarControls
-                        roleControls
-                        if viewModel.roleInput.role != .none { actionControls }
-                    }
-                    .padding(.horizontal, 1)
+    /// 操作欄と結果表の高さを独立して確保する。行数が増えても盤面やフッターの寸法は変わらない。
+    private func details(layout: DiscussionDashboardLayout) -> some View {
+        VStack(spacing: layout.detailsSpacing) {
+            ScrollView(.vertical) {
+                VStack(spacing: 4) {
+                    timerControls
+                    statusControls
+                    actionControls
                 }
-                .frame(height: min(viewModel.roleInput.role == .none ? 112 : 150,
-                                   max(0, geometry.size.height * 0.70)))
-                DiscussionResultTableView(grid: DiscussionGridProjection(
-                    rows: viewModel.presentation.resultRows
-                ))
-                .equatable()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, 1)
             }
+            .frame(height: layout.controlsHeight)
+            .accessibilityIdentifier("discussion.controls")
+
+            DiscussionResultTableView(grid: DiscussionGridProjection(
+                rows: viewModel.presentation.resultRows
+            ))
+            .equatable()
+            .frame(height: layout.resultsHeight)
         }
+        .frame(width: layout.detailsSize.width, height: layout.detailsSize.height)
+        .clipped()
+    }
+
+    /// 現在の役職と選択日を示す。フッターで役職を選んでも行の高さは変えない。
+    private var statusControls: some View {
+        HStack(spacing: 6) {
+            Text(viewModel.roleInput.role == .none
+                 ? "役職を選択"
+                 : DiscussionRoleStyle.name(viewModel.roleInput.role) + " モード")
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .accessibilityIdentifier("discussion.mode")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            calendarControls
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .frame(minHeight: 44)
     }
 
     /// 残り時間の表示、開始・一時停止・停止・時間調整を提供し、時間処理を ViewModel に委譲する。
@@ -138,7 +160,7 @@ struct DiscussionView: View {
             Stepper(value: Binding(get: { viewModel.timer.seconds },
                                    set: { viewModel.setRemainingSeconds($0) }),
                     in: 0...DiscussionCountdown.maximumSeconds) {
-                Text(viewModel.timer.text)
+                Text("残り " + viewModel.timer.text)
                     .font(.system(size: 18, weight: .semibold, design: .monospaced))
                     .foregroundColor(.black)
                     .lineLimit(1)
@@ -147,6 +169,7 @@ struct DiscussionView: View {
             }
         }
         .buttonStyle(.bordered)
+        .frame(minHeight: 44)
     }
 
     /// 表示対象の日付を選択する。吊り噛み入力中は日付の変更を無効にして入力の整合性を保つ。
@@ -161,49 +184,121 @@ struct DiscussionView: View {
             .foregroundColor(.black)
         }
         .disabled(viewModel.dayPicker != nil)
+        .accessibilityIdentifier("discussion.day")
     }
 
-    /// 役職の選択ボタンを構築し、現在選択中の役職と読み上げ情報を表示する。
-    private var roleControls: some View {
-        HStack(spacing: 4) {
-            ForEach(DiscussionRoleStyle.roles.indices, id: \.self) { index in
-                let role = DiscussionRoleStyle.roles[index]
-                Button { viewModel.selectRole(role) } label: {
-                    DiscussionRoleBadge(role: role, selected: role == viewModel.roleInput.role)
-                        .frame(height: 30)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(DiscussionRoleStyle.name(role))
-                .accessibilityIdentifier("discussion.role.\(role)")
-                .accessibilityAddTraits(role == viewModel.roleInput.role ? .isSelected : [])
-            }
-        }
-    }
-
-    /// 選択中の役職が利用できる CO・結果入力の操作を表示する。実行可能性と選択状態を ViewModel に同期する。
+    /// 選択中の役職に応じたCO・結果入力を表示する。未選択でも同じ高さの領域を確保する。
     private var actionControls: some View {
-        let actions = [DiscussionAction.co] + viewModel.roleInput.resultActions
-        return HStack(spacing: 4) {
-            ForEach(actions, id: \.rawValue) { action in
-                let enabled = action == .co || viewModel.resultsEnabled
-                let selected = action == viewModel.roleInput.action
-                Button { viewModel.selectAction(action) } label: {
-                    Text(action.rawValue)
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundColor(enabled ? .black : .secondary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 30)
-                        .background(!enabled ? Color.gray.opacity(0.25) :
-                            selected ? Color.cyan.opacity(0.38) : Color.white)
-                        .overlay(Rectangle().strokeBorder(selected && enabled ? Color.blue : Color.gray,
-                                                           lineWidth: selected && enabled ? 2 : 0.7))
+        HStack(spacing: 6) {
+            if viewModel.roleInput.role == .none {
+                Text("下の役職を選択して入力")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity)
+            } else {
+                ForEach([DiscussionAction.co] + viewModel.roleInput.resultActions, id: \.rawValue) { action in
+                    actionButton(action)
                 }
-                .buttonStyle(.plain)
-                .disabled(!enabled)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("discussion.action.\(action.rawValue)")
             }
         }
+        .frame(minHeight: 44)
+    }
+
+    /// 入力モードの可否と選択状態を表し、実際の処理は従来のViewModelへ委譲する。
+    private func actionButton(_ action: DiscussionAction) -> some View {
+        let enabled = action == .co || viewModel.resultsEnabled
+        let selected = action == viewModel.roleInput.action
+        return Button { viewModel.selectAction(action) } label: {
+            Text(action.rawValue)
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(!enabled ? .secondary : .primary)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 44)
+                .background(selected && enabled ? Color.cyan.opacity(0.30) : Color(uiColor: .secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 8))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(selected && enabled ? Color.blue : Color.gray.opacity(0.35),
+                                      lineWidth: selected && enabled ? 2 : 1)
+                )
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("discussion.action.\(action.rawValue)")
+    }
+
+}
+
+/// 画面遷移ではなく役職の入力モードを選ぶ固定フッター。
+/// Safe Area 内の独立した領域に配置し、役職が多いときは横方向にスクロールする。
+@MainActor
+private struct DiscussionRoleToolbar: View {
+    let selectedRole: Role
+    let onSelect: (Role) -> Void
+    @ScaledMetric(relativeTo: .caption) private var minimumItemWidth: CGFloat = 60
+    @ScaledMetric(relativeTo: .caption) private var preferredItemHeight: CGFloat = 56
+
+    /// 結果表とは別のスクロール領域に、既存の役職配列を順番に並べる。
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider()
+            GeometryReader { geometry in
+                let roles = DiscussionRoleStyle.roles
+                let count = CGFloat(max(1, roles.count))
+                let spacing: CGFloat = 6
+                let available = max(0, geometry.size.width - 16 - spacing * (count - 1))
+                let itemWidth = max(minimumItemWidth, min(104, available / count))
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: spacing) {
+                        ForEach(roles, id: \.self) { role in
+                            roleButton(role)
+                                .frame(width: itemWidth, height: itemHeight)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(minWidth: geometry.size.width)
+                }
+                .accessibilityIdentifier("discussion.roleToolbar")
+            }
+            .frame(height: itemHeight)
+            .padding(.vertical, 4)
+        }
+        .background(Color(uiColor: .systemBackground))
+    }
+
+    /// 大きい文字設定でもフッターが画面全体を消費しないよう、必要な範囲で高さを確保する。
+    private var itemHeight: CGFloat { min(84, max(56, preferredItemHeight)) }
+
+    /// 役職を絵文字・名称・選択枠で表す。読み上げには絵文字ではなく役職名を使用する。
+    private func roleButton(_ role: Role) -> some View {
+        let selected = role == selectedRole
+        return Button { onSelect(role) } label: {
+            VStack(spacing: 2) {
+                Text(DiscussionRoleStyle.toolbarIcon(role))
+                    .font(.system(size: 23))
+                    .frame(width: 28, height: 28)
+                    .background(DiscussionRoleStyle.color(role), in: RoundedRectangle(cornerRadius: 7))
+                    .accessibilityHidden(true)
+                Text(DiscussionRoleStyle.name(role))
+                    .font(.caption.weight(selected ? .semibold : .regular))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .foregroundColor(selected ? .blue : .primary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(selected ? Color.blue.opacity(0.10) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(selected ? Color.blue.opacity(0.55) : Color.clear, lineWidth: 1.5)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(DiscussionRoleStyle.name(role))
+        .accessibilityIdentifier("discussion.role.\(role)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
