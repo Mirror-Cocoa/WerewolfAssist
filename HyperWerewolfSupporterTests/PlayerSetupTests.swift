@@ -124,4 +124,46 @@ final class PlayerSetupTests: XCTestCase {
             }
         }
     }
+
+    #if DEBUG
+    /// UI テストのフィクスチャごとに名簿と本人指定の前提を分離し、空名簿のケースを維持する。
+    func testUITestFixtureRegistryStates() {
+        let expected = ["UI Alice", "UI Bob", "UI Carol", "UI Dave"]
+        for fixture in UITestFixture.allCases {
+            let registry = fixture.makeRegistry()
+            XCTAssertEqual(registry.players.map(\.name), fixture == .empty ? [] : expected)
+            if fixture == .markedRoster || fixture == .readySetup {
+                XCTAssertEqual(registry.youPlayerId, registry.players.first?.id)
+            } else {
+                XCTAssertNil(registry.youPlayerId)
+            }
+        }
+    }
+
+    /// 明示的な準備済みフィクスチャだけが人数と座席を設定し、通常の開始処理はまだ実行していないことを検証する。
+    func testUITestFixturePreparesOnlyReadySetup() async throws {
+        try await MainActor.run {
+            for fixture in UITestFixture.allCases {
+                try TestFixtures.withDefaults { defaults in
+                    let registry = fixture.makeRegistry()
+                    XCTAssertTrue(registry.save(to: defaults))
+                    let model = PlayerSetupViewModel(defaults: defaults)
+                    let initial = model.state.selectedPlayerIDs
+                    fixture.prepareSetup(model)
+                    XCTAssertFalse(model.state.hasStarted)
+                    if fixture == .readySetup {
+                        XCTAssertEqual(model.state.seatCount, 4)
+                        XCTAssertEqual(model.state.selectedPlayerIDs, registry.players.map(\.id))
+                        XCTAssertTrue(model.state.canStart)
+                    } else {
+                        XCTAssertNil(model.state.seatCount)
+                        XCTAssertEqual(model.state.selectedPlayerIDs, initial)
+                        XCTAssertFalse(model.state.canStart)
+                    }
+                    XCTAssertEqual(PlayerRegistry.load(from: defaults).players.map(\.id), registry.players.map(\.id))
+                }
+            }
+        }
+    }
+    #endif
 }

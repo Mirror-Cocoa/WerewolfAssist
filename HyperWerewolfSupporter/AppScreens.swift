@@ -54,9 +54,18 @@ struct PlayerSetupScreen: View {
 
     /// 名簿の保存先と画面遷移のコールバックを受け取り、初期配置用 ViewModel を生成する。
     init(defaults: UserDefaults, onStart: @escaping (GameSession) -> Void, onBack: @escaping () -> Void) {
-        _viewModel = StateObject(wrappedValue: PlayerSetupViewModel(defaults: defaults))
+        _viewModel = StateObject(wrappedValue: Self.makeViewModel(defaults: defaults))
         self.onStart = onStart
         self.onBack = onBack
+    }
+
+    /// 画面の寿命に対応する ViewModel を生成する。明示的な Debug テスト起動の場合だけ初期配置の前提を用意する。
+    private static func makeViewModel(defaults: UserDefaults) -> PlayerSetupViewModel {
+        let model = PlayerSetupViewModel(defaults: defaults)
+        #if DEBUG
+        UITestFixture.current?.prepareSetup(model)
+        #endif
+        return model
     }
 
     /// 初期配置画面を構成し、参加者追加・人数入力・警告と「次へ」を状態に同期する。

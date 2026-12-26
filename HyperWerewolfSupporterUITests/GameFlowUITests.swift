@@ -5,6 +5,13 @@ final class GameFlowUITests: XCTestCase {
     /// CIと実機に共通のUI状態待機上限。条件成立時は直ちに次の操作へ進む。
     private let uiWaitTimeout: TimeInterval = 30
 
+    /// アプリの Debug 起動引数と対応する、各テストの初期状態。
+    private enum Fixture: String {
+        case empty, roster, markedRoster, readySetup
+    }
+
+    private let names = ["UI Alice", "UI Bob", "UI Carol", "UI Dave"]
+
     /// 名簿が空の状態で対戦を始めると警告が出て、確認後はタイトルへ戻ることを検証する。
     @MainActor
     func testCannotStartWithoutParticipants() throws {
@@ -18,62 +25,104 @@ final class GameFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["discussion.end"].exists)
     }
 
-    /// 参加者登録から本人指定、初期配置、議論タイマー、終了までを実際の画面操作で確認する。
-    /// 対戦終了後も同じ起動中の名簿が維持されることを検証する。
+    /// 空の名簿から実際の入力・保存を4回行い、画面を開き直しても全員が保持されることを検証する。
     @MainActor
-    func testRegisterParticipantsAndCompleteGame() throws {
+    func testRegisterParticipants() throws {
         let app = try launchIsolatedApp()
-        let names = ["UI Alice", "UI Bob", "UI Carol", "UI Dave"]
-
         tap(app.buttons["title.manageParticipants"])
-        tap(app.buttons["participants.editToggle"])
+        let edit = app.buttons["participants.editToggle"]
+        tap(edit)
+        waitForLabel("完了", of: edit)
         for name in names {
             register(name, in: app)
         }
-        tap(app.buttons["participants.editToggle"])
+        tap(edit)
+        waitForLabel("追加・削除", of: edit)
+        returnToTitleFromParticipants(in: app)
+        tap(app.buttons["title.manageParticipants"])
+        for name in names {
+            let saved = row(named: name, prefix: "participants.row.", listID: "participants.list", in: app)
+            waitForValue("未指定", of: saved)
+        }
+    }
 
+    /// 登録済み・本人未指定の名簿で、長押しだけで本人指定でき、再表示後も保持されることを検証する。
+    @MainActor
+    func testMarkYourself() throws {
+        let app = try launchIsolatedApp(fixture: .roster)
+        tap(app.buttons["title.manageParticipants"])
         let yourRow = row(named: names[0], prefix: "participants.row.", listID: "participants.list", in: app)
+        waitForValue("未指定", of: yourRow)
         yourRow.press(forDuration: 0.8)
         waitForValue("あなた", of: yourRow)
         XCTAssertFalse(app.textFields["participants.nameInput"].exists, "長押しで名前編集が開かないこと")
+        returnToTitleFromParticipants(in: app)
+        tap(app.buttons["title.manageParticipants"])
+        let saved = row(named: names[0], prefix: "participants.row.", listID: "participants.list", in: app)
+        waitForValue("あなた", of: saved)
+    }
 
-        // 標準のナビゲーションバーの戻るボタンを使う。文言はOSや言語で異なるため依存しない。
-        let navBar = app.navigationBars["参加者登録"]
-        let back = navBar.buttons.matching(NSPredicate(
-            format: "identifier != %@ AND identifier != %@", "participants.editToggle", "participants.add"
-        )).firstMatch
-        tap(back)
+    /// 本人指定済みの名簿から、人数入力・座席選択・対戦開始・終了・名簿保持の主要遷移を実画面で検証する。
+    @MainActor
+    func testSelectParticipantsAndCompleteGame() throws {
+        let app = try launchIsolatedApp(fixture: .markedRoster)
         tap(app.buttons["title.startGame"])
-
         let countField = app.textFields["setup.input"]
         tap(countField)
         countField.typeText("4")
+        waitForValue("4", of: countField)
         tap(app.buttons["setup.confirmInput"])
+        waitForInputClosed(countField, in: app)
 
         let next = app.buttons["setup.next"]
-        XCTAssertTrue(next.waitForExistence(timeout: uiWaitTimeout))
-        XCTAssertFalse(next.isEnabled, "本人だけでは対戦を開始できないこと")
-
+        waitForEnabled(false, of: next)
         for name in names.dropFirst() {
             let participant = row(named: name, prefix: "setup.row.", listID: "setup.list", in: app)
             tap(participant)
             waitForValue("選択済み", of: participant)
         }
-
-        XCTAssertTrue(next.isEnabled, "必要人数を選んだら対戦を開始できること")
+        waitForEnabled(true, of: next)
         tap(next)
         let end = app.buttons["discussion.end"]
         assertHittable(end)
-        let seat = app.descendants(matching: .any).matching(NSPredicate(
-            format: "identifier BEGINSWITH %@ AND label == %@", "discussion.seat.", names[0]
-        )).firstMatch
+        assertHittable(discussionSeat(named: names[0], in: app))
+        tap(end)
+        assertHittable(app.buttons["title.startGame"])
+        XCTAssertFalse(end.exists, "終了した対戦の画面が残っていないこと")
+
+        // 名簿は対戦セッションとは別に保持されている。
+        tap(app.buttons["title.manageParticipants"])
+        let saved = row(named: names[0], prefix: "participants.row.", listID: "participants.list", in: app)
+        waitForValue("あなた", of: saved)
+    }
+
+    /// 初期配置済みの独立した対戦で、縦画面の役職フッター・結果表・盤面の固定配置を検証する。
+    @MainActor
+    func testPortraitDashboard() throws {
+        let app = try launchPreparedDiscussion()
+        let seat = discussionSeat(named: names[0], in: app)
         assertHittable(seat)
-
-        // 縦持ちの固定フッターと結果表を操作しても座席位置が変わらないことを検証する。
         verifyPortraitDashboard(in: app, seat: seat)
+    }
 
-        // 長押しとタップの役割分担、撤回・再CO・削除確認の主要導線を検証する。
+    /// 名簿登録やレイアウト確認の成否から独立して、長押し・ドラッグ・撤回・再CO・誤登録削除を検証する。
+    @MainActor
+    func testCOManagement() throws {
+        let app = try launchPreparedDiscussion()
         try exerciseCOManagement(in: app, playerName: names[0], targetName: names[1])
+    }
+
+    /// CO済みの対戦を実操作で用意し、タイマーの操作と縦横回転による対戦状態の保持を検証する。
+    @MainActor
+    func testTimerAndLandscapeDashboard() throws {
+        let app = try launchPreparedDiscussion()
+        let end = app.buttons["discussion.end"]
+        let seat = discussionSeat(named: names[0], in: app)
+        assertHittable(seat)
+        tap(app.buttons["discussion.role.fortune"])
+        tap(seat)
+        waitForValue("占い師 CO", of: seat)
+        defer { XCUIDevice.shared.orientation = .portrait }
 
         // タイマーは秒数の厳密な計算ではなく、開始・一時停止・停止のUI操作を確認する。
         let toggle = app.buttons["discussion.timer.toggle"]
@@ -97,14 +146,6 @@ final class GameFlowUITests: XCTestCase {
         assertHittable(end)
         assertHittable(seat)
         waitForValue("占い師 CO", of: seat)
-        tap(end)
-        assertHittable(app.buttons["title.startGame"])
-        XCTAssertFalse(end.exists, "終了した対戦の画面が残っていないこと")
-
-        // 名簿は対戦セッションとは別に保持されているため、再度開いても本人指定が残る。
-        tap(app.buttons["title.manageParticipants"])
-        let saved = row(named: names[0], prefix: "participants.row.", listID: "participants.list", in: app)
-        waitForValue("あなた", of: saved)
     }
 
     /// 縦画面で机・結果表・役職フッターが共存し、役職変更や結果表スクロールで盤面を再配置しないこと。
@@ -349,14 +390,14 @@ final class GameFlowUITests: XCTestCase {
         add(attachment)
     }
 
-    /// Debug のテスト起動フラグを渡して空の専用名簿で開始する。Release 構成では実データ保護のため実行しない。
+    /// Debug のテスト起動引数を渡し、指定の専用名簿で毎回独立して開始する。Release 構成では実データ保護のため実行しない。
     @MainActor
-    private func launchIsolatedApp() throws -> XCUIApplication {
+    private func launchIsolatedApp(fixture: Fixture = .empty) throws -> XCUIApplication {
         continueAfterFailure = false
         #if DEBUG
         let app = XCUIApplication()
         XCUIDevice.shared.orientation = .portrait
-        app.launchArguments = ["--ui-testing"]
+        app.launchArguments = ["--ui-testing", "--ui-fixture=\(fixture.rawValue)"]
         app.launch()
         // 実機では起動直後にアクセシビリティ要素が見つかっても座標が未確定の場合がある。
         // フォアグラウンドと縦向きの表示領域が確定してからボタンの操作可否を確認する。
@@ -369,7 +410,61 @@ final class GameFlowUITests: XCTestCase {
         #endif
     }
 
-    /// 参加者追加シートに入力し、文字列が反映されてから保存する。シートが閉じることも検証する。
+    /// 初期配置済みの名簿を用意するが、実画面のタイトルと「次へ」から通常の対戦開始処理を通す。
+    @MainActor
+    private func launchPreparedDiscussion() throws -> XCUIApplication {
+        let app = try launchIsolatedApp(fixture: .readySetup)
+        tap(app.buttons["title.startGame"])
+        let next = app.buttons["setup.next"]
+        waitForEnabled(true, of: next)
+        XCTAssertFalse(app.textFields["setup.input"].exists, "準備済みの初期配置で人数入力を出さないこと")
+        tap(next)
+        assertHittable(app.buttons["discussion.end"])
+        return app
+    }
+
+    /// 表示名とUUID付きの識別子を組み合わせて、対戦中の対象座席を特定する。
+    @MainActor
+    private func discussionSeat(named name: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label == %@", "discussion.seat.", name
+        )).firstMatch
+    }
+
+    /// 編集モードを終了した参加者画面から、OS・言語に依存しない標準の戻るボタンでタイトルに戻る。
+    @MainActor
+    private func returnToTitleFromParticipants(in app: XCUIApplication) {
+        let navBar = app.navigationBars["参加者登録"]
+        let back = navBar.buttons.matching(NSPredicate(
+            format: "identifier != %@ AND identifier != %@", "participants.editToggle", "participants.add"
+        )).firstMatch
+        tap(back)
+        assertHittable(app.buttons["title.startGame"])
+    }
+
+    /// 入力シートの要素とキーボードが消えるまで待つ。閉じるアニメーション中に次のタップを行わない。
+    @MainActor
+    private func waitForInputClosed(_ field: XCUIElement, in app: XCUIApplication,
+                                    file: StaticString = #filePath, line: UInt = #line) {
+        let predicate = NSPredicate { _, _ in
+            !field.exists && !app.keyboards.firstMatch.exists
+        }
+        let closed = XCTNSPredicateExpectation(predicate: predicate, object: app)
+        assertWaitCompleted(closed, message: "入力シートとキーボードが閉じること", file: file, line: line)
+    }
+
+    /// 指定のボタンの存在と有効・無効状態を待ち、初期配置の開始可否を検証する。
+    @MainActor
+    private func waitForEnabled(_ enabled: Bool, of element: XCUIElement,
+                                file: StaticString = #filePath, line: UInt = #line) {
+        let predicate = NSPredicate { _, _ in
+            element.exists && element.isEnabled == enabled
+        }
+        let ready = XCTNSPredicateExpectation(predicate: predicate, object: element)
+        assertWaitCompleted(ready, message: "操作の有効状態が \(enabled) になること", file: file, line: line)
+    }
+
+    /// 参加者追加シートに入力し、名前の反映・保存・シート終了を待つ。保存後の一覧は独立した登録テストで確認する。
     @MainActor
     private func register(_ name: String, in app: XCUIApplication) {
         tap(app.buttons["participants.add"])
@@ -379,8 +474,8 @@ final class GameFlowUITests: XCTestCase {
         // CIで入力イベントの反映が遅れる場合も、期待する氏名が表示されるまで保存操作に進まない。
         waitForValue(name, of: field)
         tap(app.buttons["participants.saveName"])
-        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: field)
-        assertWaitCompleted(closed, message: "名前入力シートが閉じること")
+        waitForInputClosed(field, in: app)
+        assertHittable(app.buttons["participants.add"])
     }
 
     /// UUID を含む行識別子と入力した名前を組み合わせて行を探す。既に見える行には不要なAX探索やスクロールをしない。
@@ -449,7 +544,7 @@ final class GameFlowUITests: XCTestCase {
         assertWaitCompleted(ready, message: "値が \(value) になること", file: file, line: line)
     }
 
-    /// CIや実機の処理遅延を考慮して共通の上限まで待つ。未達なら画面を記録して必ず失敗とする。
+    /// CIや実機の処理遅延を考慮して共通の上限まで待つ。未達なら画面とアクセシビリティ階層を記録して必ず失敗とする。
     /// 条件が成立した時点で終了するため、正常な実行に固定の待ち時間を追加しない。
     @MainActor
     private func assertWaitCompleted(_ expectation: XCTestExpectation, message: @autoclosure () -> String,
@@ -460,6 +555,10 @@ final class GameFlowUITests: XCTestCase {
         attachment.name = "画面待機失敗"
         attachment.lifetime = .keepAlways
         add(attachment)
+        let hierarchy = XCTAttachment(string: XCUIApplication().debugDescription)
+        hierarchy.name = "画面のアクセシビリティ階層"
+        hierarchy.lifetime = .keepAlways
+        add(hierarchy)
         XCTAssertEqual(result, .completed, message(), file: file, line: line)
     }
 }
