@@ -2,12 +2,19 @@
 
 ## テストケース
 
-`HyperWerewolfSupporterUITests/GameFlowUITests.swift` に、基本動作をカバーする2件を追加。
+長い一連のUIスモークテストを機能別の7件に分割する。各ケースは独立して起動し、他のテストの成功や実行順序に依存しない。
 
-| テスト | 確認内容 |
-| --- | --- |
-| `testCannotStartWithoutParticipants` | 空の名簿から開始 → 警告を確認 → タイトルへ戻る |
-| `testRegisterParticipantsAndCompleteGame` | 4人登録 → 本人指定 → 人数入力 → 必要人数に満たないと次へが無効 → 3人選択 → 議論（固定フッター・スクロール・CO管理・占いドラッグ） → タイマー開始から横向き回転・一時停止・再開・停止・縦向き復帰 → 終了 → タイトル → 名簿と本人指定を再確認 |
+| テスト | 初期状態 | 確認内容 |
+| --- | --- | --- |
+| `testCannotStartWithoutParticipants` | 空名簿 | 開始時の警告 → タイトルに戻る |
+| `testRegisterParticipants` | 空名簿 | 4人を実入力・保存 → 再表示で名簿を確認 |
+| `testMarkYourself` | 名簿4人、本人未指定 | 長押しで本人指定 → 名前編集が開かない → 再表示で保持を確認 |
+| `testSelectParticipantsAndCompleteGame` | 本人指定済み名簿 | 人数入力 → 不足時は次へが無効 → 3人選択 → 対戦開始・終了 → 本人指定保持 |
+| `testPortraitDashboard` | 初期配置準備済み | 役職フッター・結果表のスクロール・座席位置 |
+| `testCOManagement` | 初期配置準備済み | CO、短押し/長押し/ドラッグ、撤回、結果保持、再CO、削除確認 |
+| `testTimerAndLandscapeDashboard` | 初期配置準備済み | CO登録 → タイマー開始・回転・右ペイン・一時停止・再開・停止・縦向き復帰 |
+
+空の名簿から議論・終了までを一つのテストで通すのではなく、登録した名簿の保存と、保存名簿から対戦を完了する経路をそれぞれ検証する。議論系も実際の「対戦開始」「次へ」から遷移し、COやタイマーの操作前に結果状態を注入しない。失敗した機能と後続の機能の検証を切り離すためであり、各操作の期待値を緩める変更ではない。
 
 今回の対象は主要な操作経路であり、全ユースケースや画像比較の自動検証ではない。結果表・COや占いドラッグの主要経路は自動化済みだが、全役職、全人数/日数、画面の見た目、システムのバックグラウンド復帰は引き続き適宜手動確認する。タイマーの秒数計算は既存ユニットテストで検証する。
 
@@ -16,7 +23,7 @@
 1. Xcode で `HyperWerewolfSupporter` Scheme と iPhone シミュレータを選ぶ。
 2. ⌘U（Product > Test）で既存のユニットテストと UI テストを実行する。シミュレータ上のアプリが自動で操作されるので、完了まで手で操作しない。
 3. Test Navigator（⌘6）で `HyperWerewolfSupporterUITests` 以下の結果を確認する。個別のテストを選んで実行することもできる。
-4. 失敗時は Report Navigator から失敗したアサーションと画面の記録を確認する。
+4. 失敗時は Report Navigator から失敗したアサーションと画面の記録を確認する。状態待機の失敗時は画面とアクセシビリティ階層を添付する。
 
 CLIでUIテストだけを実行する例（利用可能なシミュレータのIDを指定）:
 
@@ -29,22 +36,33 @@ xcodebuild -project HyperWerewolfSupporter.xcodeproj \
   -only-testing:HyperWerewolfSupporterUITests test
 ```
 
+個別のケースを実行するには、上記の `-only-testing:HyperWerewolfSupporterUITests` を例えば `-only-testing:HyperWerewolfSupporterUITests/GameFlowUITests/testCOManagement` に変更する。
+
 ## GitHub Actions
 
 既存の iOS CI の共有 Scheme を更新したため、PR と modernization への反映時に UI テストも実行される。ワークフローはユニットテストも含めて成功しなければ緑にならない。UI 操作の時間を考慮してタイムアウトを30分に変更した。失敗時の `xcodebuild.log`、`.xcresult`、テストサマリーは引き続き Artifacts から取得できる。
 
 ## テストデータの安全性
 
-Debug アプリに `--ui-testing` を渡した場合だけ、専用の UserDefaults suite `com.mycompany.HyperWerewolfSupporter.ui-testing` を初期化して空の名簿を保存する。標準 UserDefaults は削除・変更しない。AppRootView から参加者登録・初期配置の ViewModel に同一の保存先を渡す。通常起動は今までどおり標準 UserDefaults を使う。Debug 以外では UI テストの実行をスキップする。テストはシミュレータでの実行を推奨する。
+Debug アプリに `--ui-testing` を渡した場合だけ、専用の UserDefaults suite `com.mycompany.HyperWerewolfSupporter.ui-testing` を毎回初期化し、`--ui-fixture=` で指定された名簿を保存する。
+
+| フィクスチャ | 用意する前提 |
+| --- | --- |
+| `empty` | 空の名簿（指定なしでもこの状態） |
+| `roster` | 固定名の4人、本人未指定 |
+| `markedRoster` | 4人と本人指定 |
+| `readySetup` | 4人と本人指定、人数4・座席選択済み |
+
+`readySetup` は初期配置の通常の ViewModel API（人数設定・参加者選択）を利用し、対戦セッションは実画面から生成する。フィクスチャの初期状態と準備範囲はユニットテストでも検証する。標準 UserDefaults は削除・変更しない。AppRootView から画面へ同一の専用保存先を渡す。通常起動は標準 UserDefaults を使う。Release にはフィクスチャ処理を含めず、UI テストは Debug 以外ではスキップする。専用領域を毎回初期化するため、CI は従来どおり並列実行を無効にする。
 
 ## なぜ座標を固定しないか
 
-SwiftUI の表示や端末の大きさが変わっても操作できるように、ボタン等にアクセシビリティ識別子を付ける。行には UUID を含め、表示名とは分離する。画面が表示されるタイミングは存在・操作可能・値変更の条件待ちで扱う。失敗時はテストを止め、後続操作による分かりにくい二次エラーを避ける。
+SwiftUI の表示や端末の大きさが変わっても操作できるように、ボタン等にアクセシビリティ識別子を付ける。行には UUID を含め、表示名とは分離する。画面が表示されるタイミングは存在・操作可能・値変更の条件待ちで扱い、名前・人数入力後は入力シートとキーボードの終了を待つ。固定sleepや自動再試行を追加せず、待機上限も変更しない。失敗時はテストを止め、後続操作による分かりにくい二次エラーを避ける。
 
 
 ## 縦画面対応・Phase 1（#63 / #26 / #27）
 
-- UIテストでは起動前にPortraitを指定し、縦持ちのタイトル・参加者登録・初期配置・議論画面を通過する。
+- UIテストでは起動前にPortraitを指定し、縦持ちのタイトル・参加者登録・初期配置・議論画面を機能別に検証する。
 - 役職フッターは `discussion.roleToolbar`、結果表は `discussion.results`、操作欄は `discussion.controls`。主要な既存ボタンの識別子は維持。
 - モード変更・結果表の横スクロール・CO行の追加で座席やフッターが変位しないことを確認する。
 - 従来のCO管理・長押し・ドラッグ・履歴保持・削除確認を継続検証。タイマー稼働中にLandscapeRightへ回転し、同じ対戦・タイマー状態で操作してPortraitへ戻す。
