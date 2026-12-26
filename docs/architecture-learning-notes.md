@@ -846,3 +846,23 @@ iPhoneのInfo.plistでPortraitを先頭に追加し、従来のLandscapeRightは
 - 盤面の寸法をCO人数や選択状態から独立させる理由は？
 - Tab BarとRole Toolbarは何が異なる？
 - 表示レイアウトの純粋な計算をViewModelやGameSessionに持たせないことで何をテストしやすくなる？
+
+
+## 21. ボトムインスペクタと実測レイアウト（UI再設計 Phase 2 / #64）
+
+### Anchor Preference と座標系
+
+Phase 1の盤面と固定フッターはそのまま使い、iPhone縦持ちではCO管理を下端から重ねる。横長で十分な幅がある場合は従来の右ペインを使う。SwiftUIの標準Sheetで画面全体を覆うのではなく、同じ `COManagementPane` をオーバーレイとして再利用する。
+
+- **Anchor Preference**: `positionedBoard` が、座席・状態欄を含む盤面の実際の境界を `.anchorPreference` で親へ伝える。`overlayPreferenceValue` はそのAnchorを自身の `GeometryProxy` で解決する。フッターの高さや座標原点を推測せず、回転・Safe Area・文字サイズに追従する。子から親へ `@State` の寸法を書き戻さないので、レイアウト変更が再計算を引き起こす循環を作らない。
+- **Pure layout / Presentation**: `DiscussionInspectorLayout` は画面内サイズ・盤面境界・上下/左右の分岐だけからペインの矩形を導出する値型。縦画面では盤面の下からSafe Areaの下端まで、横画面では盤面より右で最大350ptを使う。盤面の寸法を再配分しない。回転中の空き領域がない場合も負の寸法を返さない。
+- **Component reuse**: 固定ヘッダー（完了ボタン）とスクロールする役職別カード、撤回・再CO・削除確認は同じView。開閉状態はDiscussionScreenのBindingのまま、ゲーム状態や長押しの0.5秒判定には変更を加えない。背景は見えるがHit TestingとVoiceOverの対象から除外し、終了も無効にする。Reduce Motionではスライドの代わりにフェードを使う。
+- **設計上の選択**: 最初の実装では高さのドラッグ変更や全画面拡張は追加しない。机の視認性を最優先し、管理ペインのコンテンツが長いときは内部スクロールで対応する。iPad横画面は右ペイン、縦長のSplit Viewはボトムインスペクタ。本体のSafe Area内に収める。
+
+### テスト
+純粋な矩形計算で縦長/小型・横長/iPad相当の盤面とペインが重ならず、画面外に出ないことをXCTestで確認する。XCUITestでは縦の完了・撤回ボタンの位置とスクロールの存在、横の右側ボタン、開閉後の座席位置、背景入力と対戦終了の無効化、従来のCO履歴・結果保持・長押し/ドラッグの競合を検証する。スクリーンショットで机の視認性と実際の文字折り返しも確認する。実機では小型端末・大きい文字・iPad横向きでの操作性、ペインを開いたままの回転も確認する。
+
+### 復習
+- GeometryReaderで同じサイズを再計算する代わりに、Anchor Preferenceで実際の盤面境界を取得する理由は？
+- SwiftUIのoverlayとVStack/HStackへの子View追加では、親の寸法への影響がどう違う？
+- なぜ盤面の矩形計算はModelやViewModelに持たせない？
