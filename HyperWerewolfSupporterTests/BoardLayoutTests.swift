@@ -12,6 +12,54 @@ final class BoardLayoutTests: XCTestCase {
         XCTAssertEqual(DiscussionInspectorLayout.width(in: -10), 0)
     }
 
+    /// 縦長の通常/小型画面で、固定フッターを含むSafe Areaの下端から机の下までを使うことを確認する。
+    func testBottomInspectorFitsBelowBoardInPortrait() {
+        for size in [CGSize(width: 320, height: 420), CGSize(width: 390, height: 730),
+                     CGSize(width: 750, height: 950)] {
+            // 本体は外側の余白とフッターを除いてレイアウトされる。実測境界を親の座標系に変換した状態。
+            let dashboard = DiscussionDashboardLayout(size: CGSize(width: size.width - 16, height: size.height - 81))
+            let board = CGRect(origin: CGPoint(x: 8, y: 8), size: dashboard.boardSize)
+            let inspector = DiscussionInspectorLayout(size: size, boardFrame: board, sideBySide: dashboard.sideBySide)
+            XCTAssertEqual(inspector.placement, .bottom)
+            XCTAssertEqual(inspector.paneFrame.minY, board.maxY, accuracy: 0.001)
+            XCTAssertEqual(inspector.paneFrame.maxY, size.height, accuracy: 0.001)
+            XCTAssertEqual(inspector.paneFrame.width, size.width, accuracy: 0.001)
+            XCTAssertGreaterThan(inspector.paneFrame.height, 0)
+            XCTAssertTrue(board.intersection(inspector.paneFrame).isEmpty)
+        }
+    }
+
+    /// 横長のiPhone/iPad相当の領域では、右ペインが盤面に重ならず、幅の上限も維持されることを確認する。
+    func testTrailingInspectorFitsBesideBoardInLandscape() {
+        for size in [CGSize(width: 460, height: 210), CGSize(width: 790, height: 310),
+                     CGSize(width: 1180, height: 820)] {
+            let dashboard = DiscussionDashboardLayout(size: CGSize(width: size.width - 16, height: size.height - 81))
+            let board = CGRect(origin: CGPoint(x: 8, y: 8), size: dashboard.boardSize)
+            let inspector = DiscussionInspectorLayout(size: size, boardFrame: board, sideBySide: dashboard.sideBySide)
+            XCTAssertEqual(inspector.placement, .trailing)
+            XCTAssertGreaterThanOrEqual(inspector.paneFrame.minX, board.maxX)
+            XCTAssertEqual(inspector.paneFrame.maxX, size.width, accuracy: 0.001)
+            XCTAssertEqual(inspector.paneFrame.height, size.height, accuracy: 0.001)
+            XCTAssertGreaterThan(inspector.paneFrame.width, 0)
+            XCTAssertLessThanOrEqual(inspector.paneFrame.width, DiscussionInspectorLayout.preferredWidth)
+            XCTAssertTrue(board.intersection(inspector.paneFrame).isEmpty)
+        }
+    }
+
+    /// 回転途中などで空き領域がない場合にも、負の幅や高さをSwiftUIに渡さないことを確認する。
+    func testInspectorClampsTransientGeometry() {
+        for sideBySide in [false, true] {
+            let size = CGSize(width: 10, height: 10)
+            let layout = DiscussionInspectorLayout(size: size,
+                boardFrame: CGRect(x: 0, y: 0, width: 20, height: 20), sideBySide: sideBySide)
+            XCTAssertTrue(layout.paneFrame.isEmpty)
+            XCTAssertGreaterThanOrEqual(layout.paneFrame.width, 0)
+            XCTAssertGreaterThanOrEqual(layout.paneFrame.height, 0)
+            let empty = DiscussionInspectorLayout(size: .zero, boardFrame: .zero, sideBySide: sideBySide)
+            XCTAssertEqual(empty.paneFrame, .zero)
+        }
+    }
+
     /// iPhoneの縦長領域では上下、iPad・iPhoneの横長領域では左右に分かれ、結果欄が残ることを確認する。
     func testDashboardChoosesPortraitAndLandscapeLayouts() {
         let portraitSize = CGSize(width: 374, height: 624)

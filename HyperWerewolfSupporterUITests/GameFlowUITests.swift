@@ -167,6 +167,20 @@ final class GameFlowUITests: XCTestCase {
         let results = app.scrollViews["discussion.results"]
         XCTAssertTrue(results.waitForExistence(timeout: uiWaitTimeout))
         saveScreenshot(in: app, name: "議論画面・横向き")
+
+        // 横長画面では同じCO管理が右側に開き、開閉後も座席とタイマーの状態が維持される。
+        let seatFrame = seat.frame
+        seat.press(forDuration: 0.9)
+        let done = app.buttons["co.done"]
+        assertHittable(done)
+        assertElementWithinScreen(done, in: app)
+        XCTAssertGreaterThan(done.frame.midX, app.frame.midX, "横長では右側のCO管理を維持する")
+        XCTAssertFalse(app.buttons["discussion.end"].isEnabled)
+        saveScreenshot(in: app, name: "CO管理・横向き右ペイン")
+        tap(done)
+        assertHittable(seat)
+        assertSameFrame(seat.frame, seatFrame)
+        XCTAssertTrue(app.buttons["discussion.end"].isEnabled)
     }
 
     /// 回転アニメーションの完了を固定待ち時間ではなくアプリの表示領域の変化で判定する。
@@ -230,20 +244,26 @@ final class GameFlowUITests: XCTestCase {
         let seatFrame = seat.frame
         seat.press(forDuration: 0.9, thenDragTo: target)
         let pane = app.descendants(matching: .any).matching(identifier: "co.pane").firstMatch
-        XCTAssertTrue(pane.waitForExistence(timeout: uiWaitTimeout), "右側のCO管理ペインが開くこと")
+        XCTAssertTrue(pane.waitForExistence(timeout: uiWaitTimeout), "下端のCO管理ペインが開くこと")
         let done = app.buttons["co.done"]
         assertHittable(done)
         waitForLabel("完了", of: done)
         assertElementWithinScreen(done, in: app)
-        // AXコンテナの幅は実際の描画幅と一致しない場合があるため、固定値ではなく操作領域を確認する。
-        XCTAssertGreaterThan(done.frame.midX, app.frame.midX, "完了ボタンは画面の右側に表示する")
+        // AXコンテナのframeは実際の描画領域と一致しない場合があるので、固定高ではなく操作領域を検証する。
+        // 本人は一番下の座席。完了・撤回ボタンなど、実際に操作する要素がその下にあることを確認する。
+        XCTAssertGreaterThanOrEqual(done.frame.minY, seatFrame.maxY - 1, "縦持ちではCO管理を机より下に表示する")
+        let scroll = app.scrollViews["co.content"]
+        XCTAssertTrue(scroll.waitForExistence(timeout: uiWaitTimeout))
+        saveScreenshot(in: app, name: "CO管理・縦向きボトムシート")
         XCTAssertFalse(app.buttons["discussion.end"].isEnabled, "ペイン表示中は対戦終了を無効にする")
+        XCTAssertFalse(app.buttons["discussion.role.fortune"].isHittable, "背後の役職入力を無効にする")
         let note = app.staticTexts["co.note.fortune"]
         revealCOElement(note, in: app)
         waitForLabel("撤回しても過去の結果は保持されます。", of: note)
         saveScreenshot(in: app, name: "CO管理・撤回前の説明文")
         let withdraw = app.buttons["co.withdraw.fortune"]
         revealCOElement(withdraw, in: app)
+        XCTAssertGreaterThanOrEqual(withdraw.frame.minY, seatFrame.maxY - 1)
         waitForLabel("COを撤回する", of: withdraw)
         tap(withdraw)
         let reactivate = app.buttons["co.reactivate.fortune"]
@@ -255,10 +275,7 @@ final class GameFlowUITests: XCTestCase {
         tap(done)
         waitForValue("占い師 撤回済み", of: seat)
         XCTAssertFalse(pane.exists, "完了でペインが閉じること")
-        XCTAssertEqual(seat.frame.minX, seatFrame.minX, accuracy: 1)
-        XCTAssertEqual(seat.frame.minY, seatFrame.minY, accuracy: 1)
-        XCTAssertEqual(seat.frame.width, seatFrame.width, accuracy: 1)
-        XCTAssertEqual(seat.frame.height, seatFrame.height, accuracy: 1)
+        assertSameFrame(seat.frame, seatFrame)
         XCTAssertTrue(app.buttons["discussion.end"].isEnabled, "閉じると対戦操作に戻れること")
         waitForValue("U○(撤)", of: target)
 

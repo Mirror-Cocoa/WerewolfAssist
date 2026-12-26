@@ -9,7 +9,7 @@ struct DiscussionView: View {
     /// Safe Area 内の本体と役職フッターを別領域に配置する。
     /// CO管理はその全体に重ねるため、開閉しても背後の盤面や結果表が再配置されない。
     var body: some View {
-        GeometryReader { geometry in
+        GeometryReader { _ in
             VStack(spacing: 0) {
                 GeometryReader { contentGeometry in
                     discussionContent(layout: DiscussionDashboardLayout(size: contentGeometry.size))
@@ -22,8 +22,17 @@ struct DiscussionView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .allowsHitTesting(coEditorID == nil)
             .accessibilityHidden(coEditorID != nil)
-            .overlay(alignment: .trailing) {
-                coManagementOverlay(availableWidth: geometry.size.width)
+            .overlayPreferenceValue(DiscussionBoardRegionKey.self) { region in
+                GeometryReader { geometry in
+                    if let region {
+                        // Anchorをここで解決し、フッターを含む同じ座標系で机の境界を求める。
+                        coManagementOverlay(layout: DiscussionInspectorLayout(
+                            size: geometry.size, boardFrame: geometry[region.bounds],
+                            sideBySide: region.sideBySide
+                        ))
+                    }
+                }
+                .allowsHitTesting(coEditorID != nil)
             }
         }
         .background(Color.white)
@@ -39,23 +48,32 @@ struct DiscussionView: View {
     private func discussionContent(layout: DiscussionDashboardLayout) -> some View {
         if layout.sideBySide {
             HStack(spacing: layout.sectionSpacing) {
-                board
-                    .frame(width: layout.boardSize.width, height: layout.boardSize.height)
+                positionedBoard(layout: layout)
                 details(layout: layout)
             }
         } else {
             VStack(spacing: layout.sectionSpacing) {
-                board
-                    .frame(width: layout.boardSize.width, height: layout.boardSize.height)
+                positionedBoard(layout: layout)
                 details(layout: layout)
             }
         }
     }
 
-    /// 右端に管理ペインを重ねる。背後は表示したまま誤入力を防止し、完了でのみ閉じる。
-    /// 画面が狭いときだけペイン自身を縮め、開閉時のアニメーションは軽減設定を尊重する。
-    private func coManagementOverlay(availableWidth: CGFloat) -> some View {
-        ZStack(alignment: .trailing) {
+    /// 実際に配置された盤面全体（座席の状態欄を含む）の境界を、上位のオーバーレイに伝える。
+    /// フッターの高さを推測したり盤面の計算を二重に実行したりせず、回転や文字サイズの変化にも追従する。
+    private func positionedBoard(layout: DiscussionDashboardLayout) -> some View {
+        board
+            .frame(width: layout.boardSize.width, height: layout.boardSize.height)
+            .anchorPreference(key: DiscussionBoardRegionKey.self, value: .bounds) { bounds in
+                DiscussionBoardRegion(bounds: bounds, sideBySide: layout.sideBySide)
+            }
+    }
+
+    /// 縦長では下端、横長では右端に同じ管理コンテンツを重ねる。
+    /// 完了で閉じるまでは背景操作を遮断するが、盤面は遮蔽せずその寸法も変更しない。
+    private func coManagementOverlay(layout: DiscussionInspectorLayout) -> some View {
+        let trailing = layout.placement == .trailing
+        return ZStack(alignment: trailing ? .trailing : .bottom) {
             if let playerID = coEditorID {
                 Color.black.opacity(0.06)
                     .accessibilityHidden(true)
@@ -64,20 +82,20 @@ struct DiscussionView: View {
                 COManagementPane(viewModel: viewModel, playerID: playerID, onDone: {
                     setCOEditor(nil)
                 })
-                .frame(width: DiscussionInspectorLayout.width(in: availableWidth))
-                .frame(maxHeight: .infinity)
+                .frame(width: layout.paneFrame.width, height: layout.paneFrame.height)
                 .background(Color(uiColor: .systemBackground))
-                .overlay(alignment: .leading) {
+                .overlay(alignment: trailing ? .leading : .top) {
                     Rectangle()
                         .fill(Color(uiColor: .separator))
-                        .frame(width: 1)
+                        .frame(width: trailing ? 1 : nil, height: trailing ? nil : 1)
                         .accessibilityHidden(true)
                 }
-                .shadow(color: .black.opacity(0.15), radius: 8, x: -3, y: 0)
+                .shadow(color: .black.opacity(0.15), radius: 8,
+                        x: trailing ? -3 : 0, y: trailing ? 0 : -3)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("co.pane")
                 .id(playerID)
-                .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+                .transition(reduceMotion ? .opacity : .move(edge: trailing ? .trailing : .bottom))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -228,6 +246,22 @@ struct DiscussionView: View {
         .accessibilityIdentifier("discussion.action.\(action.rawValue)")
     }
 
+}
+
+/// 盤面の実際の境界と、本体で決定した上下/左右の配置を一緒に通知する。
+private struct DiscussionBoardRegion {
+    let bounds: Anchor<CGRect>
+    let sideBySide: Bool
+}
+
+/// 子Viewで測った盤面の境界を親のoverlayへ渡す。状態の書き戻しが不要なためレイアウトの循環を作らない。
+private struct DiscussionBoardRegionKey: PreferenceKey {
+    static var defaultValue: DiscussionBoardRegion? { nil }
+
+    /// 有効な盤面の境界を採用する。回転中などで存在しない子のnilは上書きに使わない。
+    static func reduce(value: inout DiscussionBoardRegion?, nextValue: () -> DiscussionBoardRegion?) {
+        if let region = nextValue() { value = region }
+    }
 }
 
 /// 画面遷移ではなく役職の入力モードを選ぶ固定フッター。
@@ -382,6 +416,7 @@ private struct COManagementPane: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+                .layoutPriority(1)
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
