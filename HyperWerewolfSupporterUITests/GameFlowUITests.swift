@@ -2,6 +2,9 @@ import XCTest
 
 /// 実際のアプリを別プロセスとして起動し、主要な画面遷移と操作を検証する。
 final class GameFlowUITests: XCTestCase {
+    /// CIと実機に共通のUI状態待機上限。条件成立時は直ちに次の操作へ進む。
+    private let uiWaitTimeout: TimeInterval = 30
+
     /// 名簿が空の状態で対戦を始めると警告が出て、確認後はタイトルへ戻ることを検証する。
     @MainActor
     func testCannotStartWithoutParticipants() throws {
@@ -9,7 +12,7 @@ final class GameFlowUITests: XCTestCase {
         tap(app.buttons["title.startGame"])
 
         let alert = app.alerts["参加者が未登録です"]
-        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        XCTAssertTrue(alert.waitForExistence(timeout: uiWaitTimeout))
         tap(alert.buttons["確認"])
         assertHittable(app.buttons["title.startGame"])
         XCTAssertFalse(app.buttons["discussion.end"].exists)
@@ -48,7 +51,7 @@ final class GameFlowUITests: XCTestCase {
         tap(app.buttons["setup.confirmInput"])
 
         let next = app.buttons["setup.next"]
-        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        XCTAssertTrue(next.waitForExistence(timeout: uiWaitTimeout))
         XCTAssertFalse(next.isEnabled, "本人だけでは対戦を開始できないこと")
 
         for name in names.dropFirst() {
@@ -126,7 +129,7 @@ final class GameFlowUITests: XCTestCase {
 
         // 画面幅が小さい場合でも最後の役職へ横スクロールでアクセスできること。
         let toolbar = app.scrollViews["discussion.roleToolbar"]
-        XCTAssertTrue(toolbar.waitForExistence(timeout: 10))
+        XCTAssertTrue(toolbar.waitForExistence(timeout: uiWaitTimeout))
         let wolf = app.buttons["discussion.role.werewolf"]
         if !wolf.isHittable || !app.frame.contains(wolf.frame) { toolbar.swipeLeft() }
         assertHittable(wolf)
@@ -137,7 +140,7 @@ final class GameFlowUITests: XCTestCase {
         tap(fortune)
         assertSameFrame(seat.frame, initialFrame)
         let results = app.scrollViews["discussion.results"]
-        XCTAssertTrue(results.waitForExistence(timeout: 10), "結果表が独立したスクロール領域にあること")
+        XCTAssertTrue(results.waitForExistence(timeout: uiWaitTimeout), "結果表が独立したスクロール領域にあること")
         let footerFrame = fortune.frame
         results.swipeLeft()
         assertSameFrame(seat.frame, initialFrame)
@@ -162,7 +165,7 @@ final class GameFlowUITests: XCTestCase {
         assertElementWithinScreen(fortune, in: app)
         XCTAssertLessThan(seat.frame.midX, app.frame.midX, "横向きでは盤面を左側に配置")
         let results = app.scrollViews["discussion.results"]
-        XCTAssertTrue(results.waitForExistence(timeout: 10))
+        XCTAssertTrue(results.waitForExistence(timeout: uiWaitTimeout))
         saveScreenshot(in: app, name: "議論画面・横向き")
 
         // 横長画面では同じCO管理が右側に開き、開閉後も座席とタイマーの状態が維持される。
@@ -241,7 +244,7 @@ final class GameFlowUITests: XCTestCase {
         let seatFrame = seat.frame
         seat.press(forDuration: 0.9, thenDragTo: target)
         let pane = app.descendants(matching: .any).matching(identifier: "co.pane").firstMatch
-        XCTAssertTrue(pane.waitForExistence(timeout: 10), "下端のCO管理ペインが開くこと")
+        XCTAssertTrue(pane.waitForExistence(timeout: uiWaitTimeout), "下端のCO管理ペインが開くこと")
         let done = app.buttons["co.done"]
         assertHittable(done)
         waitForLabel("完了", of: done)
@@ -250,7 +253,7 @@ final class GameFlowUITests: XCTestCase {
         // 本人は一番下の座席。完了・撤回ボタンなど、実際に操作する要素がその下にあることを確認する。
         XCTAssertGreaterThanOrEqual(done.frame.minY, seatFrame.maxY - 1, "縦持ちではCO管理を机より下に表示する")
         let scroll = app.scrollViews["co.content"]
-        XCTAssertTrue(scroll.waitForExistence(timeout: 10))
+        XCTAssertTrue(scroll.waitForExistence(timeout: uiWaitTimeout))
         saveScreenshot(in: app, name: "CO管理・縦向きボトムシート")
         XCTAssertFalse(app.buttons["discussion.end"].isEnabled, "ペイン表示中は対戦終了を無効にする")
         XCTAssertFalse(app.buttons["discussion.role.fortune"].isHittable, "背後の役職入力を無効にする")
@@ -283,13 +286,13 @@ final class GameFlowUITests: XCTestCase {
         waitForLabel("誤登録として削除する", of: delete)
         tapCOAction(delete, in: app)
         let confirmation = app.alerts["誤登録を削除しますか？"]
-        XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
+        XCTAssertTrue(confirmation.waitForExistence(timeout: uiWaitTimeout))
         tap(confirmation.buttons["キャンセル"])
         revealCOElement(app.buttons["co.withdraw.fortune"], in: app)
         tapCOAction(delete, in: app)
-        XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
+        XCTAssertTrue(confirmation.waitForExistence(timeout: uiWaitTimeout))
         tap(confirmation.buttons["削除"])
-        XCTAssertTrue(app.staticTexts["登録されたCOはありません。"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["登録されたCOはありません。"].waitForExistence(timeout: uiWaitTimeout))
         tap(app.buttons["co.done"])
         // 役職が消えた状態では同じ役職を改めて登録できることを確認する。
         tap(seat)
@@ -357,8 +360,8 @@ final class GameFlowUITests: XCTestCase {
         app.launch()
         // 実機では起動直後にアクセシビリティ要素が見つかっても座標が未確定の場合がある。
         // フォアグラウンドと縦向きの表示領域が確定してからボタンの操作可否を確認する。
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "アプリがフォアグラウンドで起動すること")
-        XCTAssertTrue(waitForOrientation(in: app, landscape: false, timeout: 30), "縦持ちで起動できること")
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: uiWaitTimeout), "アプリがフォアグラウンドで起動すること")
+        XCTAssertTrue(waitForOrientation(in: app, landscape: false, timeout: uiWaitTimeout), "縦持ちで起動できること")
         assertHittable(app.buttons["title.startGame"])
         return app
         #else
@@ -366,32 +369,39 @@ final class GameFlowUITests: XCTestCase {
         #endif
     }
 
-    /// 参加者追加シートに入力し、保存によってシートが閉じるまで待つ。
+    /// 参加者追加シートに入力し、文字列が反映されてから保存する。シートが閉じることも検証する。
     @MainActor
     private func register(_ name: String, in app: XCUIApplication) {
         tap(app.buttons["participants.add"])
         let field = app.textFields["participants.nameInput"]
         tap(field)
         field.typeText(name)
+        // CIで入力イベントの反映が遅れる場合も、期待する氏名が表示されるまで保存操作に進まない。
+        waitForValue(name, of: field)
         tap(app.buttons["participants.saveName"])
         let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: field)
-        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 10), .completed, "名前入力シートが閉じること")
+        assertWaitCompleted(closed, message: "名前入力シートが閉じること")
     }
 
-    /// UUID を含む行識別子と入力した名前を組み合わせて行を探す。小さい画面では一覧をスクロールする。
+    /// UUID を含む行識別子と入力した名前を組み合わせて行を探す。既に見える行には不要なAX探索やスクロールをしない。
     @MainActor
     private func row(named name: String, prefix: String, listID: String, in app: XCUIApplication) -> XCUIElement {
         let element = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier BEGINSWITH %@ AND label == %@", prefix, name
         )).firstMatch
         let list = app.descendants(matching: .any).matching(identifier: listID).firstMatch
-        XCTAssertTrue(list.waitForExistence(timeout: 10), "参加者一覧が表示されること")
+        XCTAssertTrue(list.waitForExistence(timeout: uiWaitTimeout), "参加者一覧が表示されること")
+        let ready = interactionPredicate(for: element)
+        if ready.evaluate(with: element) { return element }
+
         // 一覧の現在のスクロール位置は決め打ちせず、上下をそれぞれ最大4回探索する。
-        for _ in 0..<4 where !element.exists || !element.isHittable {
+        for _ in 0..<4 {
             list.swipeDown()
+            if ready.evaluate(with: element) { return element }
         }
-        for _ in 0..<4 where !element.exists || !element.isHittable {
+        for _ in 0..<4 {
             list.swipeUp()
+            if ready.evaluate(with: element) { return element }
         }
         assertHittable(element)
         return element
@@ -404,11 +414,10 @@ final class GameFlowUITests: XCTestCase {
         element.tap()
     }
 
-    /// 要素の存在・有効な表示領域・操作可能性の順に確認する。
-    /// 実機の描画待ちやCIの処理遅延を許容するが、操作できないままなら失敗とする。
+    /// 座標が未確定の要素には操作可否を問い合わせず、存在・表示領域・操作可能性の順に判定する条件を作る。
     @MainActor
-    private func assertHittable(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        let predicate = NSPredicate { _, _ in
+    private func interactionPredicate(for element: XCUIElement) -> NSPredicate {
+        NSPredicate { _, _ in
             guard element.exists else { return false }
             let frame = element.frame
             // 座標が未確定の要素に isHittable を問い合わせると、XCUITest 自体がエラーになることがある。
@@ -417,25 +426,40 @@ final class GameFlowUITests: XCTestCase {
                   frame.width.isFinite, frame.height.isFinite else { return false }
             return element.isHittable
         }
-        let ready = XCTNSPredicateExpectation(predicate: predicate, object: element)
-        let result = XCTWaiter().wait(for: [ready], timeout: 30)
-        XCTAssertEqual(result, .completed,
-                       "画面上で操作可能になること: \(element)", file: file, line: line)
+    }
+
+    /// 要素が画面上で操作可能になるまで待つ。操作できない状態のままなら失敗とする。
+    @MainActor
+    private func assertHittable(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let ready = XCTNSPredicateExpectation(predicate: interactionPredicate(for: element), object: element)
+        assertWaitCompleted(ready, message: "画面上で操作可能になること: \(element)", file: file, line: line)
     }
 
     /// ボタンのアクセシビリティラベルが期待する状態名になるまで待つ。
     @MainActor
     private func waitForLabel(_ label: String, of element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed,
-                       "ラベルが \(label) になること", file: file, line: line)
+        assertWaitCompleted(ready, message: "ラベルが \(label) になること", file: file, line: line)
     }
 
-    /// 参加者の本人指定や選択状態がアクセシビリティ値に反映されるまで待つ。
+    /// 文字入力や参加者の選択状態が期待するアクセシビリティ値になるまで待つ。
     @MainActor
     private func waitForValue(_ value: String, of element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed,
-                       "値が \(value) になること", file: file, line: line)
+        assertWaitCompleted(ready, message: "値が \(value) になること", file: file, line: line)
+    }
+
+    /// CIや実機の処理遅延を考慮して共通の上限まで待つ。未達なら画面を記録して必ず失敗とする。
+    /// 条件が成立した時点で終了するため、正常な実行に固定の待ち時間を追加しない。
+    @MainActor
+    private func assertWaitCompleted(_ expectation: XCTestExpectation, message: @autoclosure () -> String,
+                                     file: StaticString = #filePath, line: UInt = #line) {
+        let result = XCTWaiter().wait(for: [expectation], timeout: uiWaitTimeout)
+        guard result != .completed else { return }
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = "画面待機失敗"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        XCTAssertEqual(result, .completed, message(), file: file, line: line)
     }
 }
