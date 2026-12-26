@@ -182,13 +182,16 @@ final class GameFlowUITests: XCTestCase {
 
     /// 回転アニメーションの完了を固定待ち時間ではなくアプリの表示領域の変化で判定する。
     @MainActor
-    private func waitForOrientation(in app: XCUIApplication, landscape: Bool) -> Bool {
+    private func waitForOrientation(in app: XCUIApplication, landscape: Bool, timeout: TimeInterval = 5) -> Bool {
         let predicate = NSPredicate { _, _ in
             let frame = app.frame
+            guard !frame.isEmpty, !frame.isInfinite,
+                  frame.origin.x.isFinite, frame.origin.y.isFinite,
+                  frame.width.isFinite, frame.height.isFinite else { return false }
             return landscape ? frame.width > frame.height : frame.height > frame.width
         }
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: app)
-        return XCTWaiter().wait(for: [expectation], timeout: 5) == .completed
+        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
     }
 
     /// 浮動小数の丸めを許容し、座席やフッターの位置と大きさが変わらないことを検証する。
@@ -352,8 +355,11 @@ final class GameFlowUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["--ui-testing"]
         app.launch()
+        // 実機では起動直後にアクセシビリティ要素が見つかっても座標が未確定の場合がある。
+        // フォアグラウンドと縦向きの表示領域が確定してからボタンの操作可否を確認する。
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "アプリがフォアグラウンドで起動すること")
+        XCTAssertTrue(waitForOrientation(in: app, landscape: false, timeout: 30), "縦持ちで起動できること")
         assertHittable(app.buttons["title.startGame"])
-        XCTAssertTrue(waitForOrientation(in: app, landscape: false), "縦持ちで起動できること")
         return app
         #else
         throw XCTSkip("UIテストは専用名簿を利用できる Debug で実行してください")
@@ -398,13 +404,22 @@ final class GameFlowUITests: XCTestCase {
         element.tap()
     }
 
-    /// 要素が存在し、操作できる状態になるまで待つ。固定時間の sleep に依存しない。
+    /// 要素の存在・有効な表示領域・操作可能性の順に確認する。
+    /// 実機の描画待ちやCIの処理遅延を許容するが、操作できないままなら失敗とする。
     @MainActor
     private func assertHittable(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        let ready = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND hittable == true"), object: element
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed,
+        let predicate = NSPredicate { _, _ in
+            guard element.exists else { return false }
+            let frame = element.frame
+            // 座標が未確定の要素に isHittable を問い合わせると、XCUITest 自体がエラーになることがある。
+            guard !frame.isEmpty, !frame.isInfinite,
+                  frame.origin.x.isFinite, frame.origin.y.isFinite,
+                  frame.width.isFinite, frame.height.isFinite else { return false }
+            return element.isHittable
+        }
+        let ready = XCTNSPredicateExpectation(predicate: predicate, object: element)
+        let result = XCTWaiter().wait(for: [ready], timeout: 30)
+        XCTAssertEqual(result, .completed,
                        "画面上で操作可能になること: \(element)", file: file, line: line)
     }
 
