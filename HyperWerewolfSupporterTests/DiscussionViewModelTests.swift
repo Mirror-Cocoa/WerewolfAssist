@@ -127,6 +127,7 @@ final class DiscussionViewModelTests: XCTestCase {
             XCTAssertTrue(model.dropFortune(from: ids[0], to: ids[1]))
 
             /// 判定結果を含め、最新日までの見出しと全行の論理列数を確認する。
+            @MainActor
             func checkGrid(day: Int) throws -> DiscussionGridProjection {
                 let grid = DiscussionGridProjection(rows: model.presentation.resultRows)
                 let days = try XCTUnwrap(grid.rows.first { $0.id == .days })
