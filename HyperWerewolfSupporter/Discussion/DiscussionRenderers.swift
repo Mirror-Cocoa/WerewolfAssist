@@ -290,47 +290,291 @@ struct DiscussionBoardView: View {
 
 }
 
-struct DiscussionResultTableView: View, Equatable {
+/// 結果表の操作だけを受け持つ。倍率・操作欄の表示は親画面の個人設定へ反映する。
+struct DiscussionResultPanel: View {
     let grid: DiscussionGridProjection
-    private let cellWidth: CGFloat = 46
-    private let titleWidth: CGFloat = 90
-    private let cellHeight: CGFloat = 36
+    let selectedDay: Int
+    @Binding var zoomPercent: Int
+    @Binding var showsZoomControls: Bool
+    let onExpand: (() -> Void)?
 
-    /// 行IDで描画し、CO者の人数・撤回履歴に合わせて表を伸縮させる。
-    /// 撤回済みの行はグレーと文言の両方で区別する。
+    /// 保存された不正な値も表示やボタンの有効判定には使用しない。
+    private var zoom: Int { DiscussionResultDisplaySettings.clampedZoom(zoomPercent) }
+
+    /// 操作欄を非表示にしても、固定された左上メニューから操作欄の表示と倍率変更ができる。
+    /// 高さが足りない回転・小型画面では操作欄を一時省略し、表の閲覧を優先する。
     var body: some View {
-        ScrollView([.horizontal, .vertical]) {
-            LazyVStack(spacing: 0) {
-                ForEach(grid.rows) { row in
-                    HStack(spacing: 0) {
-                        ForEach(row.cells) { cell in
-                            let header = row.isHeader || cell.column == 0
-                            VStack(spacing: 1) {
-                                Text(cell.text)
-                                    .font(.system(size: 13, weight: header ? .semibold : .regular))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.5)
-                                if cell.column == 0, let status = row.status {
-                                    Text(status)
-                                        .font(.system(size: 10))
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.6)
-                                }
-                            }
-                            .foregroundColor(row.isWithdrawn ? .secondary : .black)
-                            .frame(width: cell.column == 0 ? titleWidth : cellWidth * CGFloat(cell.span),
-                                   height: cellHeight)
-                            .background(row.isWithdrawn ? Color.gray.opacity(0.15) :
-                                         header ? Color(red: 0.95, green: 0.95, blue: 0.98) : Color.white)
-                            .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.25), lineWidth: 0.5))
-                        }
+        GeometryReader { geometry in
+            VStack(spacing: 0) {
+                if showsZoomControls && geometry.size.height >= 132 {
+                    ViewThatFits(in: .horizontal) {
+                        zoomControls
+                        ScrollView(.horizontal, showsIndicators: false) { zoomControls }
                     }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .frame(height: 44)
+                    .accessibilityIdentifier("discussion.results.zoomControls")
+                }
+                DiscussionResultTableView(
+                    grid: grid,
+                    selectedDay: selectedDay,
+                    metrics: DiscussionResultTableMetrics(zoomPercent: zoom)
+                ) {
+                    resultsMenu
+                }
+            }
+        }
+        .onAppear {
+            if zoomPercent != zoom { zoomPercent = zoom }
+        }
+    }
+
+    /// 見た目は小さくし、各ボタンのタップ領域は44ptを確保する。
+    private var zoomControls: some View {
+        HStack(spacing: 0) {
+            zoomButton("minus", label: "結果表を縮小", identifier: "zoomOut",
+                       enabled: zoom > DiscussionResultDisplaySettings.zoomRange.lowerBound) {
+                changeZoom(increasing: false)
+            }
+            Text("\(zoom)%")
+                .font(.system(size: 12).monospacedDigit())
+                .foregroundColor(.black)
+                .accessibilityLabel("結果表の倍率")
+                .accessibilityValue("\(zoom)パーセント")
+                .accessibilityIdentifier("discussion.results.zoom")
+            zoomButton("plus", label: "結果表を拡大", identifier: "zoomIn",
+                       enabled: zoom < DiscussionResultDisplaySettings.zoomRange.upperBound) {
+                changeZoom(increasing: true)
+            }
+            zoomButton("arrow.counterclockwise", label: "結果表を標準倍率に戻す",
+                       identifier: "resetZoom",
+                       enabled: zoom != DiscussionResultDisplaySettings.defaultZoom) {
+                zoomPercent = DiscussionResultDisplaySettings.defaultZoom
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    /// 大きなタップ領域と小さなアイコンを分離し、読み上げ時も操作が判別できるようにする。
+    private func zoomButton(_ symbol: String, label: String, identifier: String,
+                            enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(enabled ? .blue : .gray)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("discussion.results." + identifier)
+    }
+
+    /// 標準倍率から一定間隔で増減する。通常・全画面の両方が同じ保存値を使う。
+    private func changeZoom(increasing: Bool) {
+        zoomPercent = DiscussionResultDisplaySettings.adjustedZoom(zoom, increasing: increasing)
+    }
+
+    /// 操作欄を隠したときや高さが足りないときにも、ここで再表示・倍率変更・全画面化を行える。
+    private var resultsMenu: some View {
+        Menu {
+            if let onExpand {
+                Button(action: onExpand) {
+                    Label("結果表を全画面表示", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .accessibilityIdentifier("discussion.results.expand")
+            }
+            Button {
+                showsZoomControls.toggle()
+            } label: {
+                Label(showsZoomControls ? "倍率操作欄を非表示" : "倍率操作欄を表示",
+                      systemImage: showsZoomControls ? "eye.slash" : "eye")
+            }
+            .accessibilityIdentifier("discussion.results.toggleZoomControls")
+            Button { changeZoom(increasing: false) } label: {
+                Label("縮小（\(zoom)%）", systemImage: "minus")
+            }
+            .disabled(zoom <= DiscussionResultDisplaySettings.zoomRange.lowerBound)
+            Button { changeZoom(increasing: true) } label: {
+                Label("拡大（\(zoom)%）", systemImage: "plus")
+            }
+            .disabled(zoom >= DiscussionResultDisplaySettings.zoomRange.upperBound)
+            Button { zoomPercent = DiscussionResultDisplaySettings.defaultZoom } label: {
+                Label("標準倍率に戻す", systemImage: "arrow.counterclockwise")
+            }
+            .disabled(zoom == DiscussionResultDisplaySettings.defaultZoom)
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(.blue)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("結果表の表示設定")
+        .accessibilityIdentifier("discussion.results.menu")
+    }
+}
+
+/// スクロール領域から読み取った内容の原点を見出しに伝える。座標はこの表の内部だけで共有する。
+private struct DiscussionResultScrollOriginKey: PreferenceKey {
+    static var defaultValue = CGPoint.zero
+
+    /// 1つのスクロールコンテンツの最新の座標を使用する。
+    static func reduce(value: inout CGPoint, nextValue: () -> CGPoint) {
+        value = nextValue()
+    }
+}
+
+/// 見出しを実際のスクロール領域から分けて固定する。
+/// 右下の二方向スクロールだけが正本となり、日付列・判定者列は同じオフセットに追従する。
+struct DiscussionResultTableView<Corner: View>: View {
+    let grid: DiscussionGridProjection
+    let selectedDay: Int
+    let metrics: DiscussionResultTableMetrics
+    let corner: Corner
+    @State private var scrollOrigin = CGPoint.zero
+    @Namespace private var scrollSpace
+
+    /// 左上セルは操作メニューなどを受け取り、履歴のスクロールとは独立して表示する。
+    init(grid: DiscussionGridProjection, selectedDay: Int, metrics: DiscussionResultTableMetrics,
+         @ViewBuilder corner: () -> Corner) {
+        self.grid = grid
+        self.selectedDay = selectedDay
+        self.metrics = metrics
+        self.corner = corner()
+    }
+
+    /// 日付ヘッダーと結果行を分けて、同じ行を重複描画しない。
+    private var dateRow: DiscussionGridRow? { grid.rows.first { $0.id == .days } }
+    private var resultRows: [DiscussionGridRow] { grid.rows.filter { $0.id != .days } }
+
+    /// 1回のスクロール操作で横・縦が同時に動き、日付と判定者の対応を見失わない。
+    var body: some View {
+        GeometryReader { geometry in
+            let fixed = metrics.frozenSize(in: geometry.size)
+            let contentWidth = max(0, geometry.size.width - fixed.width)
+            let contentHeight = max(0, geometry.size.height - fixed.height)
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    corner
+                        .frame(width: fixed.width, height: fixed.height)
+                        .background(Color(red: 0.95, green: 0.95, blue: 0.98))
+                        .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.25), lineWidth: 0.5))
+                    dateHeader(width: contentWidth, height: fixed.height)
+                }
+                HStack(spacing: 0) {
+                    titleColumn(width: fixed.width, height: contentHeight)
+                    scrollingResults(width: contentWidth, height: contentHeight)
+                        .frame(width: contentWidth, height: contentHeight)
                 }
             }
         }
         .background(Color.white)
-        .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.35), lineWidth: 0.5))
+        .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.35), lineWidth: 0.5)
+            .allowsHitTesting(false))
+    }
+
+    /// 日付ヘッダーは横方向にだけ結果欄の座標へ追従し、縦スクロールでは動かさない。
+    private func dateHeader(width: CGFloat, height: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            if let row = dateRow {
+                ForEach(row.cells.filter { $0.column > 0 }) { cell in
+                    resultCell(row, cell: cell, width: metrics.cellWidth * CGFloat(cell.span),
+                               height: height)
+                }
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .offset(x: scrollOrigin.x)
+        .frame(width: width, height: height, alignment: .leading)
+        .clipped()
+        .accessibilityIdentifier("discussion.results.days")
+    }
+
+    /// 判定者の固定列は縦方向にだけ結果欄へ追従し、横スクロールでは動かさない。
+    private func titleColumn(width: CGFloat, height: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            ForEach(resultRows) { row in
+                if let cell = row.cells.first {
+                    resultCell(row, cell: cell, width: width, height: metrics.rowHeight)
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .offset(y: scrollOrigin.y)
+        .frame(width: width, height: height, alignment: .top)
+        .clipped()
+        .accessibilityIdentifier("discussion.results.claimants")
+    }
+
+    /// セルを共通の行高・列幅で描画し、固定見出しと同じ座標系に合わせる。
+    private func scrollingResults(width: CGFloat, height: CGFloat) -> some View {
+        ScrollView([.horizontal, .vertical]) {
+            LazyVStack(spacing: 0) {
+                ForEach(resultRows) { row in
+                    HStack(spacing: 0) {
+                        ForEach(row.cells.filter { $0.column > 0 }) { cell in
+                            resultCell(row, cell: cell, width: metrics.cellWidth * CGFloat(cell.span),
+                                       height: metrics.rowHeight)
+                        }
+                    }
+                }
+            }
+            // 日数が少なくコンテンツが狭い場合も、上/左端から描画して固定見出しと揃える。
+            .frame(minWidth: width, minHeight: height, alignment: .topLeading)
+            .background(GeometryReader { geometry in
+                Color.clear.preference(key: DiscussionResultScrollOriginKey.self,
+                                       value: geometry.frame(in: .named(scrollSpace)).origin)
+            })
+        }
+        .coordinateSpace(name: scrollSpace)
+        .onPreferenceChange(DiscussionResultScrollOriginKey.self) { origin in
+            scrollOrigin = origin
+        }
         .accessibilityLabel("議論の結果表")
         .accessibilityIdentifier("discussion.results")
+    }
+
+    /// 日付・役職名・結果・撤回状態を文字でも識別できるようにし、役職色は視覚補助として利用する。
+    private func resultCell(_ row: DiscussionGridRow, cell: DiscussionGridCell,
+                            width: CGFloat, height: CGFloat) -> some View {
+        let header = row.isHeader || cell.column == 0
+        let selected = cell.column > 0 && (cell.column + 1) / 2 == selectedDay
+        return VStack(spacing: 1) {
+            Text(cell.text)
+                .font(.system(size: metrics.fontSize, weight: header ? .semibold : .regular))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            if cell.column == 0, let status = row.status {
+                Text(status)
+                    .font(.system(size: metrics.statusFontSize))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+        }
+        .foregroundColor(row.isWithdrawn ? Color(white: 0.25) : .black)
+        .frame(width: width, height: height)
+        .background {
+            ZStack {
+                Color.white
+                cellTint(row, header: header)
+                if selected { Color.blue.opacity(row.id == .days ? 0.15 : 0.07) }
+            }
+        }
+        .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.25), lineWidth: 0.5))
+    }
+
+    /// 役職スタイルの色を共通参照し、白に重ねて淡くする。撤回履歴を優先表示する。
+    private func cellTint(_ row: DiscussionGridRow, header: Bool) -> Color {
+        if row.isWithdrawn { return Color.gray.opacity(0.15) }
+        guard header else { return .clear }
+        switch row.id {
+        case .roleHeader(let role), .claimant(let role, _):
+            return DiscussionRoleStyle.color(role).opacity(0.60)
+        case .hang: return Color.red.opacity(0.10)
+        case .killed: return DiscussionRoleStyle.color(.werewolf).opacity(0.30)
+        case .days: return Color(red: 0.95, green: 0.95, blue: 0.98)
+        }
     }
 }

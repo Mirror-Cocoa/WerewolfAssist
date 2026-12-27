@@ -105,6 +105,68 @@ final class GameFlowUITests: XCTestCase {
         verifyPortraitDashboard(in: app, seat: seat)
     }
 
+    /// 全画面表の拡大縮小・操作欄非表示・再表示と、次の対戦への設定引き継ぎを独立して検証する。
+    @MainActor
+    func testResultTableDisplaySettings() throws {
+        let app = try launchPreparedDiscussion()
+        let seat = discussionSeat(named: names[0], in: app)
+        assertHittable(seat)
+        let seatFrame = seat.frame
+        tap(app.buttons["discussion.role.fortune"])
+        tap(seat)
+        waitForValue("占い師 CO", of: seat)
+
+        openResultMenuItem("結果表を全画面表示", identifier: "expand", in: app)
+        let zoom = app.staticTexts["discussion.results.zoom"]
+        let results = app.scrollViews["discussion.results"]
+        waitForValue("100パーセント", of: zoom)
+        tap(app.buttons["discussion.results.zoomIn"])
+        waitForValue("110パーセント", of: zoom)
+        tap(app.buttons["discussion.results.zoomOut"])
+        waitForValue("100パーセント", of: zoom)
+        tap(app.buttons["discussion.results.zoomIn"])
+        waitForValue("110パーセント", of: zoom)
+        XCTAssertTrue(results.waitForExistence(timeout: uiWaitTimeout))
+        let shownHeight = results.frame.height
+
+        openResultMenuItem("倍率操作欄を非表示", identifier: "toggleZoomControls", in: app)
+        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !zoom.exists && results.exists && results.frame.height > shownHeight + 1
+        }, object: app)
+        assertWaitCompleted(hidden, message: "操作欄が消え、結果表が拡張されること")
+
+        tap(app.buttons["discussion.results.closeExpanded"])
+        assertHittable(seat)
+        assertSameFrame(seat.frame, seatFrame)
+        waitForValue("占い師 CO", of: seat)
+        tap(app.buttons["discussion.end"])
+        assertHittable(app.buttons["title.startGame"])
+        tap(app.buttons["title.startGame"])
+        tap(app.buttons["setup.next"])
+        assertHittable(app.buttons["discussion.end"])
+
+        openResultMenuItem("結果表を全画面表示", identifier: "expand", in: app)
+        assertHittable(app.buttons["discussion.results.closeExpanded"])
+        XCTAssertFalse(zoom.exists, "新しい対戦にも非表示設定が引き継がれること")
+        openResultMenuItem("倍率操作欄を表示", identifier: "toggleZoomControls", in: app)
+        waitForValue("110パーセント", of: zoom)
+        tap(app.buttons["discussion.results.resetZoom"])
+        waitForValue("100パーセント", of: zoom)
+        tap(app.buttons["discussion.results.closeExpanded"])
+        assertHittable(app.buttons["discussion.end"])
+    }
+
+    /// 小さい画面でも操作欄に依存せず、固定セルのメニューから必要な項目を選択できることを検証する。
+    /// OSによりメニュー項目のAX種別/識別子が異なる場合は表示ラベルで指定する。
+    @MainActor
+    private func openResultMenuItem(_ label: String, identifier: String, in app: XCUIApplication) {
+        tap(app.buttons["discussion.results.menu"])
+        let item = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == %@ OR label == %@", "discussion.results." + identifier, label
+        )).firstMatch
+        tap(item)
+    }
+
     /// 名簿登録やレイアウト確認の成否から独立して、長押し・ドラッグ・撤回・再CO・誤登録削除を検証する。
     @MainActor
     func testCOManagement() throws {
