@@ -117,15 +117,17 @@ final class GameFlowUITests: XCTestCase {
         waitForValue("占い師 CO", of: seat)
 
         openResultMenuItem("結果表を全画面表示", identifier: "expand", in: app)
-        let zoom = app.staticTexts["discussion.results.zoom"]
+        assertHittable(app.buttons["discussion.results.closeExpanded"])
+        // 全画面表示の遷移を待ってから、倍率表示の固有識別子を取得する。
+        let zoom = app.descendants(matching: .any).matching(identifier: "discussion.results.zoom").firstMatch
         let results = app.scrollViews["discussion.results"]
-        waitForValue("100パーセント", of: zoom)
+        waitForLabel("結果表の倍率 100パーセント", of: zoom)
         tap(app.buttons["discussion.results.zoomIn"])
-        waitForValue("110パーセント", of: zoom)
+        waitForLabel("結果表の倍率 110パーセント", of: zoom)
         tap(app.buttons["discussion.results.zoomOut"])
-        waitForValue("100パーセント", of: zoom)
+        waitForLabel("結果表の倍率 100パーセント", of: zoom)
         tap(app.buttons["discussion.results.zoomIn"])
-        waitForValue("110パーセント", of: zoom)
+        waitForLabel("結果表の倍率 110パーセント", of: zoom)
         XCTAssertTrue(results.waitForExistence(timeout: uiWaitTimeout))
         let shownHeight = results.frame.height
 
@@ -149,9 +151,9 @@ final class GameFlowUITests: XCTestCase {
         assertHittable(app.buttons["discussion.results.closeExpanded"])
         XCTAssertFalse(zoom.exists, "新しい対戦にも非表示設定が引き継がれること")
         openResultMenuItem("倍率操作欄を表示", identifier: "toggleZoomControls", in: app)
-        waitForValue("110パーセント", of: zoom)
+        waitForLabel("結果表の倍率 110パーセント", of: zoom)
         tap(app.buttons["discussion.results.resetZoom"])
-        waitForValue("100パーセント", of: zoom)
+        waitForLabel("結果表の倍率 100パーセント", of: zoom)
         tap(app.buttons["discussion.results.closeExpanded"])
         assertHittable(app.buttons["discussion.end"])
     }
@@ -610,7 +612,7 @@ final class GameFlowUITests: XCTestCase {
         assertWaitCompleted(ready, message: "画面上で操作可能になること: \(element)", file: file, line: line)
     }
 
-    /// ボタンのアクセシビリティラベルが期待する状態名になるまで待つ。
+    /// 操作要素や静的表示のアクセシビリティラベルが期待する内容になるまで待つ。
     @MainActor
     private func waitForLabel(_ label: String, of element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)

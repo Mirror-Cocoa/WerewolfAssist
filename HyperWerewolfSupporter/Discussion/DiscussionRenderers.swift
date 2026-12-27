@@ -307,13 +307,16 @@ struct DiscussionResultPanel: View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
                 if showsZoomControls && geometry.size.height >= 132 {
-                    ViewThatFits(in: .horizontal) {
-                        zoomControls
-                        ScrollView(.horizontal, showsIndicators: false) { zoomControls }
+                    // 操作欄の候補を同時に生成せず、子要素固有の識別子を維持する。
+                    Group {
+                        if geometry.size.width >= 180 {
+                            zoomControls
+                        } else {
+                            ScrollView(.horizontal, showsIndicators: false) { zoomControls }
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .frame(height: 44)
-                    .accessibilityIdentifier("discussion.results.zoomControls")
                 }
                 DiscussionResultTableView(
                     grid: grid,
@@ -339,8 +342,8 @@ struct DiscussionResultPanel: View {
             Text("\(zoom)%")
                 .font(.system(size: 12).monospacedDigit())
                 .foregroundColor(.black)
-                .accessibilityLabel("結果表の倍率")
-                .accessibilityValue("\(zoom)パーセント")
+                // 静的な表示は値属性ではなく、表示と同じ倍率を含む読み上げラベルで伝える。
+                .accessibilityLabel("結果表の倍率 \(zoom)パーセント")
                 .accessibilityIdentifier("discussion.results.zoom")
             zoomButton("plus", label: "結果表を拡大", identifier: "zoomIn",
                        enabled: zoom < DiscussionResultDisplaySettings.zoomRange.upperBound) {
