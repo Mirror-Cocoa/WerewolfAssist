@@ -13,16 +13,29 @@ final class ParticipantBatchUITests: XCTestCase {
         tap(app.buttons["participants.bulkAdd"])
         let input = app.textViews["batch.namesInput"]
         tap(input)
-        input.typeText("Bulk Alice\nBulk Bob")
+        let names = "Bulk Alice\nBulk Bob"
+        input.typeText(names)
+        waitFor(NSPredicate(format: "value == %@", names), element: input)
         tap(app.buttons["batch.save"])
-        waitFor(NSPredicate(format: "exists == false"), element: app.buttons["batch.save"])
-        XCTAssertTrue(row("Bulk Alice", prefix: "participants.row.", in: app).waitForExistence(timeout: timeout))
-        XCTAssertTrue(row("Bulk Bob", prefix: "participants.row.", in: app).waitForExistence(timeout: timeout))
+        waitForBatchClosed(in: app)
+        // List の編集モードでは削除操作が行のアクセシビリティ表現を変える場合がある。
+        // 通常表示に戻し、既存の名簿フローと同じ UUID 付き行を検証する。
+        tap(app.buttons["participants.editToggle"])
+        waitFor(NSPredicate(format: "exists == false"), element: app.buttons["participants.bulkAdd"])
+        for name in ["Bulk Alice", "Bulk Bob"] {
+            waitFor(NSPredicate(format: "exists == true"), element: row(name, prefix: "participants.row.", in: app))
+        }
 
+        tap(app.buttons["participants.editToggle"])
         tap(app.buttons["participants.bulkAdd"])
         tap(app.buttons["仮名を生成"])
         tap(app.buttons["キャンセル"])
-        waitFor(NSPredicate(format: "exists == false"), element: app.buttons["batch.save"])
+        waitForBatchClosed(in: app)
+        tap(app.buttons["participants.editToggle"])
+        waitFor(NSPredicate(format: "exists == false"), element: app.buttons["participants.bulkAdd"])
+        for name in ["Bulk Alice", "Bulk Bob"] {
+            waitFor(NSPredicate(format: "exists == true"), element: row(name, prefix: "participants.row.", in: app))
+        }
         XCTAssertFalse(row("仮1", prefix: "participants.row.", in: app).exists)
     }
 
@@ -67,13 +80,31 @@ final class ParticipantBatchUITests: XCTestCase {
         #endif
     }
 
+    /// シートとソフトウェアキーボードが消えた後にだけ名簿へ操作を戻す。
+    @MainActor
+    private func waitForBatchClosed(in app: XCUIApplication) {
+        waitFor(NSPredicate { _, _ in
+            !app.buttons["batch.save"].exists && !app.keyboards.firstMatch.exists
+        }, element: app)
+    }
+
     /// 固定時間の待機はせず、画面の操作可否・消失を条件で待つ。
+    /// 失敗時は実画面と階層を保持し、保存失敗と行検索失敗を切り分ける。
     @MainActor
     private func waitFor(_ predicate: NSPredicate, element: XCUIElement,
                          file: StaticString = #filePath, line: UInt = #line) {
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [expectation], timeout: timeout), .completed,
-                       "UI状態を確認: \(element)", file: file, line: line)
+        let result = XCTWaiter().wait(for: [expectation], timeout: timeout)
+        guard result != .completed else { return }
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "一括登録の画面待機失敗"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        let hierarchy = XCTAttachment(string: XCUIApplication().debugDescription)
+        hierarchy.name = "一括登録のアクセシビリティ階層"
+        hierarchy.lifetime = .keepAlways
+        add(hierarchy)
+        XCTAssertEqual(result, .completed, "UI状態を確認: \(element)", file: file, line: line)
     }
 
     /// 表示直後の遷移やキーボード待ちに対応し、実際に操作可能な要素だけをタップする。
