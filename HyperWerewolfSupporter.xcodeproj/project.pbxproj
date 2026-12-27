@@ -42,6 +42,7 @@
 		A91C19000000000000000013 /* AppScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C19000000000000000003 /* AppScreens.swift */; };
 		A91C19000000000000000014 /* AppNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C19000000000000000004 /* AppNavigationTests.swift */; };
 		A91C200000000000000000C8 /* GameFlowUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C20000000000000000064 /* GameFlowUITests.swift */; };
+		A91C20000000000000000E12 /* ParticipantBatchUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C20000000000000000E11 /* ParticipantBatchUITests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -113,6 +114,7 @@
 		A91C19000000000000000004 /* AppNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppNavigationTests.swift; sourceTree = "<group>"; };
 		A91C20000000000000000003 /* HyperWerewolfSupporterUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HyperWerewolfSupporterUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A91C20000000000000000064 /* GameFlowUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameFlowUITests.swift; sourceTree = "<group>"; };
+		A91C20000000000000000E11 /* ParticipantBatchUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParticipantBatchUITests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -261,6 +263,7 @@
 			isa = PBXGroup;
 			children = (
 				A91C20000000000000000064 /* GameFlowUITests.swift */,
+				A91C20000000000000000E11 /* ParticipantBatchUITests.swift */,
 			);
 			path = HyperWerewolfSupporterUITests;
 			sourceTree = "<group>";
@@ -448,6 +451,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A91C200000000000000000C8 /* GameFlowUITests.swift in Sources */,
+				A91C20000000000000000E12 /* ParticipantBatchUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -755,3 +759,4 @@
 	};
 	rootObject = 3954099120E273650067E806 /* Project object */;
 }
+

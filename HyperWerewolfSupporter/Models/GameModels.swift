@@ -87,6 +87,15 @@ struct SpiritResult: Codable {
     let result: SpiritResultType
 }
 
+/// 一括追加前の確認内容。入力行の番号を残し、どこを直せば保存できるか案内する。
+struct ParticipantBatchPreview {
+    let names: [String]
+    let errors: [String]
+
+    /// 一件以上の新規名がすべて検証済みの場合だけ確定を許可する。
+    var canSave: Bool { !names.isEmpty && errors.isEmpty }
+}
+
 // 永続化する参加者名簿。対戦中の死亡・CO・結果は一切保存しない。
 struct PlayerRegistry: Codable {
     static let storageKey = "playerRegistry"
@@ -144,12 +153,70 @@ struct PlayerRegistry: Codable {
         return true
     }
 
+    /// 単独入力も一括入力と同じ検証を利用し、名前の許容条件が分岐しないようにする。
     @discardableResult
     mutating func add(name: String) -> Bool {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !players.contains(where: { $0.name == trimmed }) else { return false }
-        players.append(Player(id: UUID(), name: trimmed, death: nil))
+        addNames([name])
+    }
+
+    /// 改行で貼り付けた入力を行単位に分ける。空行は無視し、元の行番号で衝突を通知する。
+    func previewPastedNames(_ text: String) -> ParticipantBatchPreview {
+        let rows = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines)
+            .enumerated()
+            .compactMap { index, raw -> (Int, String)? in
+                let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                return name.isEmpty ? nil : (index + 1, name)
+            }
+        return previewRows(rows)
+    }
+
+    /// 仮名はプレビュー時に UUID を生成しない。既存名と衝突しない最小の番号から最大16件まで用意する。
+    func previewPlaceholderNames(count: Int) -> ParticipantBatchPreview {
+        guard (1...16).contains(count) else {
+            return ParticipantBatchPreview(names: [], errors: ["仮名は1〜16人まで生成できます。"])
+        }
+        let existingNames = Set(players.map(\.name))
+        var names: [String] = []
+        var number = 1
+        while names.count < count {
+            let name = "仮\(number)"
+            if !existingNames.contains(name) { names.append(name) }
+            number += 1
+        }
+        return ParticipantBatchPreview(names: names, errors: [])
+    }
+
+    /// 一括確定では全件を先に検証し、一件でも不正な名前があれば名簿を変更しない。
+    /// UUID は保存時に新規発行するため、プレビュー開始・キャンセルでは変化しない。
+    @discardableResult
+    mutating func addNames(_ names: [String]) -> Bool {
+        let rows = names.enumerated().map { ($0.offset + 1, $0.element.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        let preview = previewRows(rows)
+        guard preview.canSave else { return false }
+        players.append(contentsOf: preview.names.map { Player(id: UUID(), name: $0, death: nil) })
         return true
+    }
+
+    /// 空欄、既存名との衝突、同一入力内の重複をすべて行番号つきで列挙する。
+    private func previewRows(_ rows: [(Int, String)]) -> ParticipantBatchPreview {
+        let names = rows.map { $0.1 }
+        guard !rows.isEmpty else {
+            return ParticipantBatchPreview(names: [], errors: ["名前を1件以上入力してください。"])
+        }
+        let existingNames = Set(players.map(\.name))
+        var frequencies: [String: Int] = [:]
+        for name in names { frequencies[name, default: 0] += 1 }
+        var errors: [String] = []
+        for (line, name) in rows {
+            if name.isEmpty {
+                errors.append("\(line)行目：名前が空欄です。")
+            } else if existingNames.contains(name) {
+                errors.append("\(line)行目：\(name) は登録済みです。")
+            } else if frequencies[name, default: 0] > 1 {
+                errors.append("\(line)行目：\(name) が入力内で重複しています。")
+            }
+        }
+        return ParticipantBatchPreview(names: names, errors: errors)
     }
 
     @discardableResult
@@ -428,3 +495,4 @@ struct DiscussionCountdown {
             ? now.addingTimeInterval(remainingWhenPaused) : nil
     }
 }
+

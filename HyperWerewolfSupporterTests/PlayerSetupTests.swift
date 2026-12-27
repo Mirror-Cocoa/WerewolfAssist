@@ -4,6 +4,43 @@ import Combine
 @testable import HyperWerewolfSupporter
 
 final class PlayerSetupTests: XCTestCase {
+    /// 仮名による空席補充、空席超過時の原子的拒否、対戦限定候補と名簿保存の分離を確認する。
+    func testBatchSetupFillsSeatsWithoutPersistingTemporaryPlayers() async throws {
+        try await MainActor.run {
+            try TestFixtures.withDefaults { defaults in
+                let registry = try TestFixtures.registry(names: ["自分", "既存", "仮1"])
+                XCTAssertTrue(registry.save(to: defaults))
+                let model = PlayerSetupViewModel(defaults: defaults)
+                XCTAssertTrue(model.chooseSeatCount(4))
+                XCTAssertTrue(model.togglePlayer(id: registry.players[1].id))
+                let originalSelected = model.state.selectedPlayerIDs
+                let originalIDs = model.state.registry.players.map(\.id)
+                XCTAssertFalse(model.addParticipants(names: ["A", "B", "C"], saveToRegistry: false, selectForSeats: true))
+                XCTAssertFalse(model.addParticipants(names: ["A", "既存"], saveToRegistry: true, selectForSeats: true))
+                XCTAssertEqual(model.state.registry.players.map(\.id), originalIDs)
+                XCTAssertEqual(model.state.selectedPlayerIDs, originalSelected)
+                let placeholders = model.state.registry.previewPlaceholderNames(count: 2)
+                XCTAssertEqual(placeholders.names, ["仮2", "仮3"])
+                XCTAssertTrue(model.addParticipants(names: placeholders.names, saveToRegistry: false, selectForSeats: true))
+                XCTAssertEqual(model.state.seatNames, ["自分", "既存", "仮2", "仮3"])
+                let temporary = Set(model.state.selectedPlayerIDs.suffix(2))
+                XCTAssertEqual(model.state.temporaryPlayerIDs, temporary)
+                XCTAssertTrue(model.state.canStart)
+                XCTAssertEqual(PlayerRegistry.load(from: defaults).players.map(\.id), originalIDs)
+                XCTAssertTrue(model.addParticipant(name: "永続名"))
+                XCTAssertEqual(model.state.registry.players.last?.name, "永続名")
+                XCTAssertEqual(PlayerRegistry.load(from: defaults).players.map(\.name), ["自分", "既存", "仮1", "永続名"])
+                let session = try XCTUnwrap(model.startSession())
+                XCTAssertEqual(session.state.players.map(\.name), ["自分", "既存", "仮2", "仮3"])
+                XCTAssertEqual(Set(session.state.players.suffix(2).map(\.id)), temporary)
+                let reopened = PlayerSetupViewModel(defaults: defaults)
+                XCTAssertTrue(reopened.state.temporaryPlayerIDs.isEmpty)
+                XCTAssertFalse(reopened.state.registry.players.contains { temporary.contains($0.id) })
+                XCTAssertFalse(model.addParticipants(names: ["開始後"], saveToRegistry: true, selectForSeats: false))
+            }
+        }
+    }
+
     func testMissingParticipantsOrSelfAndInvalidSeatCount() async throws {
         try await MainActor.run {
             try TestFixtures.withDefaults { defaults in
@@ -167,3 +204,4 @@ final class PlayerSetupTests: XCTestCase {
     }
     #endif
 }
+

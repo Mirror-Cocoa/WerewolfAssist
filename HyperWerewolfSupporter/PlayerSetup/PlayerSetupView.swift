@@ -5,6 +5,7 @@ import Foundation
 struct PlayerSetupView: View {
     @ObservedObject var viewModel: PlayerSetupViewModel
     let onAddParticipant: () -> Void
+    @State private var showBatchEditor = false
 
     /// 画面の縦横に応じて盤面と参加者選択を配置する。
     var body: some View {
@@ -51,6 +52,19 @@ struct PlayerSetupView: View {
                 Button("参加者追加", action: onAddParticipant)
                     .disabled(!viewModel.state.canAddParticipant)
                     .accessibilityIdentifier("setup.addParticipant")
+                Button("一括追加") { showBatchEditor = true }
+                    .disabled(!viewModel.state.canAddParticipant)
+                    .accessibilityIdentifier("setup.bulkAdd")
+                    .sheet(isPresented: $showBatchEditor) {
+                        ParticipantBatchEditor(
+                            registry: viewModel.state.registry,
+                            availableSeats: (viewModel.state.seatCount ?? 0) - viewModel.state.selectedPlayerIDs.count
+                        ) { names, saveToRegistry, selectForSeats in
+                            viewModel.addParticipants(
+                                names: names, saveToRegistry: saveToRegistry, selectForSeats: selectForSeats
+                            )
+                        }
+                    }
             }
             .padding(.horizontal, 8)
 
@@ -78,6 +92,10 @@ struct PlayerSetupView: View {
                         .foregroundColor(.primary)
                     if isYourself {
                         Text("あなた")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    } else if viewModel.state.temporaryPlayerIDs.contains(player.id) {
+                        Text("今回のみ")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -146,3 +164,4 @@ private struct PlayerSetupBoard: View {
         }
     }
 }
+
