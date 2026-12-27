@@ -112,6 +112,43 @@ final class DiscussionInputTests: XCTestCase {
         XCTAssertEqual(past.resultRows, rows)
     }
 
+    /// 同じ頭文字の占い・霊能結果と、旧同名データの座席番号が履歴や結果表と一貫することを検証する。
+    func testUniqueResultPrefixesSurviveWithdrawalDeathAndDayChanges() throws {
+        let players = ["高木", "高橋", "佐藤", "同名", "同名", "対象"].map {
+            Player(id: UUID(), name: $0, death: nil)
+        }
+        let ids = players.map { $0.id }
+        // 新規登録経路は同名を拒否するため、既存の旧名簿を読み込んだ状態を再現する。
+        let registry = PlayerRegistry(players: players, youPlayerId: ids[0])
+        let session = try XCTUnwrap(GameSession(registry: registry, seatIDs: ids, seatCount: ids.count))
+        for index in [0, 1, 3] { XCTAssertTrue(session.recordCO(playerID: ids[index], role: .fortune)) }
+        XCTAssertTrue(session.recordCO(playerID: ids[2], role: .spirit))
+        XCTAssertTrue(session.recordCO(playerID: ids[4], role: .spirit))
+        XCTAssertTrue(session.recordFortune(from: ids[0], to: ids[5], result: .black))
+        XCTAssertTrue(session.recordFortune(from: ids[1], to: ids[5], result: .white))
+        XCTAssertTrue(session.recordFortune(from: ids[3], to: ids[5], result: .melt))
+        XCTAssertTrue(session.advanceDay(hanged: ids[5], killed: [ids[0]]))
+        XCTAssertTrue(session.recordSpirit(from: ids[2], result: .white))
+        XCTAssertTrue(session.recordSpirit(from: ids[4], result: .black))
+        XCTAssertTrue(session.withdrawCO(playerID: ids[1], role: .fortune))
+        let presentation = DiscussionPresentation(session: session)
+        let target = try XCTUnwrap(presentation.seats.first { $0.id == ids[5] })
+        XCTAssertEqual(Set(target.resultSummary.split(separator: "/").map(String.init)),
+                       Set(["高木●", "高橋○(撤)", "#4溶", "佐○", "#5●"]))
+        XCTAssertEqual(presentation.seats[3].seatNumber, "#4")
+        XCTAssertEqual(presentation.seats[3].name, "同名")
+        XCTAssertEqual(presentation.seats[4].seatNumber, "#5")
+        XCTAssertEqual(presentation.resultRows.first { $0.id == .claimant(.fortune, ids[3]) }?.title, "#4")
+        XCTAssertEqual(presentation.resultRows.first { $0.id == .claimant(.spirit, ids[4]) }?.title, "#5")
+        XCTAssertEqual(presentation.resultRows.first { $0.id == .hang }?.values[1], "対象")
+        XCTAssertEqual(presentation.resultRows.first { $0.id == .killed }?.values[1], "高木")
+        XCTAssertTrue(session.selectDay(1))
+        XCTAssertEqual(DiscussionPresentation(session: session).seats[5].resultSummary, target.resultSummary)
+        XCTAssertTrue(session.recordCO(playerID: ids[1], role: .fortune))
+        XCTAssertTrue(DiscussionPresentation(session: session).seats[5].resultSummary.contains("高橋○"))
+        XCTAssertFalse(DiscussionPresentation(session: session).seats[5].resultSummary.contains("高橋○(撤)"))
+    }
+
     func testDayInputCancellationDuplicateAndGJConflictAreAtomic() throws {
         let session = try TestFixtures.session()
         let ids = session.state.players.map { $0.id }

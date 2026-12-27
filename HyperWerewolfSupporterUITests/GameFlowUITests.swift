@@ -277,7 +277,7 @@ final class GameFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["co.done"].exists, "0.5秒未満ではペインを開かないこと")
         // 長押しのしきい値に達する前に移動して、ペインを開かず占い結果を登録する。
         seat.press(forDuration: 0.15, thenDragTo: target)
-        waitForValue("U○", of: target)
+        waitForValue("UI A○", of: target)
         XCTAssertFalse(app.buttons["co.done"].exists)
 
         // 黒の入力モードのままCOを撤回でき、長押し後に移動しても既存の白結果を上書きしない。
@@ -318,7 +318,7 @@ final class GameFlowUITests: XCTestCase {
         XCTAssertFalse(pane.exists, "完了でペインが閉じること")
         assertSameFrame(seat.frame, seatFrame)
         XCTAssertTrue(app.buttons["discussion.end"].isEnabled, "閉じると対戦操作に戻れること")
-        waitForValue("U○(撤)", of: target)
+        waitForValue("UI A○(撤)", of: target)
 
         seat.press(forDuration: 0.9)
         tapCOAction(app.buttons["co.reactivate.fortune"], in: app)

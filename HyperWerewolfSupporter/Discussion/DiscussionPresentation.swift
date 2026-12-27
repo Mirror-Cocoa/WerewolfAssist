@@ -5,6 +5,8 @@ import Foundation
 struct DiscussionSeatPresentation {
     let id: UUID
     let name: String
+    /// 名前だけで識別できないとき、判定記号・結果表と対応する座席番号。
+    let seatNumber: String?
     let roles: [Role]
     let withdrawnRoles: [Role]
     let resultSummary: String
@@ -34,8 +36,9 @@ struct DiscussionPresentation {
 
     /// ゲーム状態から盤面と結果表を再生成する。UIや固定行番号を正本にしない。
     init(session: GameSession) {
-        seats = Self.makeSeats(session)
-        resultRows = Self.makeResultRows(session)
+        let names = PlayerNameDisplay.discussionNames(session.state.players)
+        seats = Self.makeSeats(session, names: names)
+        resultRows = Self.makeResultRows(session, names: names)
     }
 
     /// 占い結果を座席の短い記号または結果表の文字に変換する。
@@ -48,7 +51,8 @@ struct DiscussionPresentation {
     }
 
     /// 現役・撤回済みCOと、撤回された判定を含む履歴を座席表示に射影する。
-    private static func makeSeats(_ session: GameSession) -> [DiscussionSeatPresentation] {
+    private static func makeSeats(_ session: GameSession,
+                                  names: [UUID: PlayerNameDisplay.DiscussionName]) -> [DiscussionSeatPresentation] {
         let state = session.state
         /// 現在撤回中の判定者からの結果に注記を付ける。
         func marker(from id: UUID, role: Role) -> String {
@@ -60,27 +64,35 @@ struct DiscussionPresentation {
             let withdrawn = claims.filter { !$0.isActive }.map { $0.role }
             let fortunes = state.fortuneResults.filter { $0.to == player.id }.sorted { $0.day < $1.day }
             let spirits = state.spiritResults.filter { $0.to == player.id }.sorted { $0.day < $1.day }
-            let entries = fortunes.map {
-                String(session.name(of: $0.from).prefix(1)) + fortuneText($0.result, symbol: true)
+            let fortuneEntries: [String] = fortunes.map {
+                (names[$0.from]?.prefix ?? "?") + fortuneText($0.result, symbol: true)
                     + marker(from: $0.from, role: .fortune)
-            } + spirits.map {
-                String(session.name(of: $0.from).prefix(1)) + ($0.result == .white ? "○" : "●")
+            }
+            let spiritEntries: [String] = spirits.map {
+                (names[$0.from]?.prefix ?? "?") + ($0.result == .white ? "○" : "●")
                     + marker(from: $0.from, role: .spirit)
             }
-            return DiscussionSeatPresentation(id: player.id, name: PlayerNameDisplay.compact(player.name),
+            let display = names[player.id]
+            let seatNumber = display?.seatNumber
+            // 番号を使用する座席でも本人の名前は残し、番号との対応を盤面で確認できるようにする。
+            let seatName = seatNumber == nil
+                ? (display?.displayName ?? PlayerNameDisplay.compact(player.name))
+                : PlayerNameDisplay.compact(player.name)
+            return DiscussionSeatPresentation(id: player.id, name: seatName, seatNumber: seatNumber,
                                                roles: roles, withdrawnRoles: withdrawn,
-                                               resultSummary: entries.joined(separator: "/"),
+                                               resultSummary: (fortuneEntries + spiritEntries).joined(separator: "/"),
                                                deathCause: player.death?.cause)
         }
     }
 
     /// 表示する判定役職ごとにCO者の行を生成し、撤回者を消さずに状態を明示する。
     /// 吊り・噛みは独立した行IDを持つ。人数が増えても別の行に書き込まない。
-    private static func makeResultRows(_ session: GameSession) -> [DiscussionResultRow] {
+    private static func makeResultRows(_ session: GameSession,
+                                       names: [UUID: PlayerNameDisplay.DiscussionName]) -> [DiscussionResultRow] {
         let state = session.state
         var rows = [DiscussionResultRow(id: .days, title: "")]
         /// 結果表に収まる参加者名を取得する。
-        func name(_ id: UUID) -> String { PlayerNameDisplay.compact(session.name(of: id)) }
+        func name(_ id: UUID) -> String { names[id]?.displayName ?? "?" }
 
         // 将来は設定から表示対象・順序を指定する。現状は従来と同じ占い・霊能を表示。
         let resultRoles: [(Role, String)] = [(.fortune, "占"), (.spirit, "霊")]
@@ -118,7 +130,7 @@ struct DiscussionPresentation {
         var hang = DiscussionResultRow(id: .hang, title: "吊")
         for player in state.players {
             if let death = player.death, death.cause == .hang {
-                hang.values[death.day * 2 - 1] = PlayerNameDisplay.compact(player.name)
+                hang.values[death.day * 2 - 1] = name(player.id)
             }
         }
         rows.append(hang)
@@ -127,8 +139,8 @@ struct DiscussionPresentation {
             for day in 2...session.latestDay {
                 let victims = state.players.filter { $0.death?.day == day && $0.death?.cause == .killed }
                 let column = day * 2 - 3
-                killed.values[column] = victims.first.map { PlayerNameDisplay.compact($0.name) } ?? "-"
-                killed.values[column + 1] = victims.dropFirst().first.map { PlayerNameDisplay.compact($0.name) } ?? "-"
+                killed.values[column] = victims.first.map { name($0.id) } ?? "-"
+                killed.values[column + 1] = victims.dropFirst().first.map { name($0.id) } ?? "-"
             }
         }
         rows.append(killed)
