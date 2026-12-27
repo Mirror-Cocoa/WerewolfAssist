@@ -144,9 +144,11 @@ struct DiscussionDayInput {
         }
     }
 
+    /// 記録済み日付の閲覧と、最新日からの翌日進行を区別する。飛び越しや死亡者しかいない卓では入力を開かない。
     mutating func request(day: Int, in session: GameSession) -> RequestOutcome {
         if session.selectDay(day) { return .selected }
-        guard day == session.latestDay + 1, day <= GameSession.maxDay else { return .ignored }
+        guard session.state.currentDay == session.latestDay,
+              let nextDay = session.nextDay, day == nextDay else { return .ignored }
         cancel()
         prepareChoices(in: session)
         return .showPicker

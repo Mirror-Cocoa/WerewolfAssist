@@ -98,7 +98,7 @@ final class DiscussionViewModelTests: XCTestCase {
             let grid = DiscussionGridProjection(rows: model.presentation.resultRows)
             XCTAssertEqual(grid.rows.map { $0.id }, [.days, .roleHeader(.fortune),
                 .claimant(.fortune, ids[0]), .roleHeader(.spirit), .claimant(.spirit, ids[1]), .hang, .killed])
-            XCTAssertTrue(grid.rows.allSatisfy { $0.cells.reduce(0) { $0 + $1.span } == 31 })
+            XCTAssertTrue(grid.rows.allSatisfy { $0.cells.reduce(0) { $0 + $1.span } == 7 })
             /// 行の意味と列からセルを参照し、CO人数に依存しない確認を行う。
             func cell(_ row: DiscussionResultRowID, _ column: Int) throws -> DiscussionGridCell {
                 let cells = try XCTUnwrap(grid.rows.first { $0.id == row }?.cells)
@@ -112,6 +112,68 @@ final class DiscussionViewModelTests: XCTestCase {
             XCTAssertEqual(try cell(.killed, 4).text, "E")
             XCTAssertEqual(try cell(.claimant(.fortune, ids[0]), 1).text, "D")
             XCTAssertEqual(try cell(.claimant(.fortune, ids[0]), 2).text, "白")
+        }
+    }
+
+    /// 15日目の境界を越え、最新日・過去日の表・最後の生存者の進行が整合することを検証する。
+    func testDaysExtendBeyondFifteenWithoutLosingHistory() async throws {
+        try await MainActor.run {
+            let session = try TestFixtures.session(names: (1...16).map { "参加者\($0)" })
+            let ids = session.state.players.map { $0.id }
+            let model = DiscussionViewModel(session: session)
+            model.selectRole(.fortune)
+            XCTAssertEqual(model.tapSeat(ids[0]), .updated)
+            model.selectAction(.white)
+            XCTAssertTrue(model.dropFortune(from: ids[0], to: ids[1]))
+
+            /// 判定結果を含め、最新日までの見出しと全行の論理列数を確認する。
+            func checkGrid(day: Int) throws -> DiscussionGridProjection {
+                let grid = DiscussionGridProjection(rows: model.presentation.resultRows)
+                let days = try XCTUnwrap(grid.rows.first { $0.id == .days })
+                XCTAssertEqual(days.cells.last?.text, "\(day)日目")
+                XCTAssertTrue(grid.rows.allSatisfy { $0.cells.reduce(0) { $0 + $1.span } == 1 + day * 2 })
+                return grid
+            }
+            _ = try checkGrid(day: 1)
+            XCTAssertEqual(model.maximumSelectableDay, 2)
+            model.requestDay(3)
+            XCTAssertNil(model.dayPicker)
+
+            // 各日1名を吊り、夜の襲撃なしで16日目まで進める。
+            for nextDay in 2...16 {
+                model.requestDay(nextDay)
+                XCTAssertEqual(model.dayPicker?.componentCount, 1)
+                model.finishDayPicker([1])
+                XCTAssertEqual(model.dayPicker?.componentCount, 2)
+                model.finishDayPicker([1, 0])
+                XCTAssertEqual(model.currentDay, nextDay)
+                XCTAssertNil(model.dayPicker)
+                _ = try checkGrid(day: nextDay)
+            }
+            XCTAssertEqual(model.maximumSelectableDay, 17)
+            XCTAssertTrue(model.dropFortune(from: ids[0], to: ids[1]))
+            let latest = try checkGrid(day: 16)
+            let row = try XCTUnwrap(latest.rows.first { $0.id == .claimant(.fortune, ids[0]) })
+            XCTAssertEqual(row.cells.first { $0.column == 2 }?.text, "白")
+            XCTAssertEqual(row.cells.first { $0.column == 32 }?.text, "白")
+
+            model.requestDay(1)
+            XCTAssertEqual(model.currentDay, 1)
+            XCTAssertEqual(try checkGrid(day: 16), latest)
+            model.requestDay(17)
+            XCTAssertNil(model.dayPicker)
+            model.requestDay(16)
+            model.requestDay(17)
+            model.finishDayPicker([1])
+            model.finishDayPicker([1, 0])
+            XCTAssertEqual(model.currentDay, 17)
+            XCTAssertEqual(session.latestDay, 17)
+            XCTAssertEqual(model.maximumSelectableDay, 17)
+            XCTAssertTrue(session.state.players.allSatisfy { !$0.isAlive })
+            _ = try checkGrid(day: 17)
+            model.requestDay(18)
+            XCTAssertNil(model.dayPicker)
+            XCTAssertEqual(model.currentDay, 17)
         }
     }
 
@@ -142,7 +204,7 @@ final class DiscussionViewModelTests: XCTestCase {
             let grid = DiscussionGridProjection(rows: model.presentation.resultRows)
             XCTAssertEqual(grid.rows.count, 37) // 5固定種別行 + 16占い + 16霊能
             XCTAssertEqual(Set(grid.rows.map { $0.id }).count, 37)
-            XCTAssertTrue(grid.rows.allSatisfy { $0.cells.reduce(0) { $0 + $1.span } == 31 })
+            XCTAssertTrue(grid.rows.allSatisfy { $0.cells.reduce(0) { $0 + $1.span } == 3 })
             XCTAssertEqual(grid.rows.suffix(2).map { $0.id }, [.hang, .killed])
             XCTAssertTrue(model.reactivateCO(playerID: a, role: .fortune))
             XCTAssertEqual(model.presentation.resultRows.first { $0.id == rowID }?.status, "再CO")

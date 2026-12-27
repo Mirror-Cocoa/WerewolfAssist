@@ -48,6 +48,9 @@ final class DiscussionViewModel: ObservableObject {
 
     var resultsEnabled: Bool { roleInput.resultsEnabled(in: session) }
 
+    /// 閲覧可能な最新日と、吊り対象がいる場合の翌日を含むStepperの上限。
+    var maximumSelectableDay: Int { session.nextDay ?? session.latestDay }
+
     func selectRole(_ role: Role) {
         guard dayPicker == nil, role != .none else { return }
         roleInput.selectRole(role)

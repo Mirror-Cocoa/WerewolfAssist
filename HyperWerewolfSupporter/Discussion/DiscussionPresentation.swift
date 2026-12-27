@@ -90,7 +90,12 @@ struct DiscussionPresentation {
     private static func makeResultRows(_ session: GameSession,
                                        names: [UUID: PlayerNameDisplay.DiscussionName]) -> [DiscussionResultRow] {
         let state = session.state
-        var rows = [DiscussionResultRow(id: .days, title: "")]
+        // 表示日ではなく最新進行日で見出しを生成し、未入力の日付や過去日の閲覧でも列を失わない。
+        var days = DiscussionResultRow(id: .days, title: "")
+        for day in 1...session.latestDay {
+            days.values[day * 2 - 1] = "\(day)日目"
+        }
+        var rows = [days]
         /// 結果表に収まる参加者名を取得する。
         func name(_ id: UUID) -> String { names[id]?.displayName ?? "?" }
 

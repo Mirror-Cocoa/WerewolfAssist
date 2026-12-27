@@ -193,7 +193,7 @@ struct DiscussionView: View {
     /// 表示対象の日付を選択する。吊り噛み入力中は日付の変更を無効にして入力の整合性を保つ。
     private var calendarControls: some View {
         Stepper(value: Binding(get: { viewModel.currentDay },
-                               set: { viewModel.requestDay($0) }), in: 1...GameSession.maxDay) {
+                               set: { viewModel.requestDay($0) }), in: 1...viewModel.maximumSelectableDay) {
             HStack(spacing: 5) {
                 Image(systemName: "calendar")
                 Text("\(viewModel.currentDay)日目")
