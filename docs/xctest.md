@@ -29,18 +29,18 @@ xcodebuild -project HyperWerewolfSupporter.xcodeproj \
   test
 ```
 
-## ユニットテスト構成（57メソッド・Debug）
+## ユニットテスト構成（60メソッド・Debug）
 
 | ファイル | 件数 | 検証内容 |
 | --- | ---: | --- |
-| PlayerRegistryTests.swift | 5 | 名簿保存・UUID・名前変更・旧データ移行 |
+| PlayerRegistryTests.swift | 7 | 名簿保存・UUID・名前変更・旧データ移行・一意な省略名・座席番号 |
 | GameSessionTests.swift | 9 | 対戦開始・CO上限・撤回/再CO・誤登録削除・旧CO互換・占い訂正・吊り噛み・霊能・再開始 |
 | DiscussionTimerTests.swift | 3 | 期限・一時停止・時間設定・復帰 |
 | ParticipantRegistrationTests.swift | 5 | 登録編集・保存・Combineの通知・再読込 |
 | PlayerSetupTests.swift | 6 | 人数・選択順・開始可否・二重開始防止・Debug UIフィクスチャの前提と準備範囲 |
 | TitleRouteTests.swift | 1 | 型付きルート・遷移先・表示名 |
 | AppNavigationTests.swift | 6 | 戻る・重複遷移・参照同一性・対戦終了・新規開始・不正遷移 |
-| DiscussionInputTests.swift | 7 | 座席のジェスチャー判定・長押しの境界と消費、CO・占い・霊能入力、吊り噛みの原子的な進行、射影 |
+| DiscussionInputTests.swift | 8 | 座席のジェスチャー判定・長押しの境界と消費、CO・占い・霊能入力、吊り噛みの原子的な進行、射影、判定者の識別と履歴の安定性 |
 | DiscussionViewModelTests.swift | 6 | 入力の委譲・動的結果表・撤回/再CO・日付・タイマー |
 | BoardLayoutTests.swift | 9 | 4〜16人の座席・ヒットテスト・表示境界・CO管理ペイン幅・縦横レイアウト・盤面4:3比率・ボトム/右ペインと盤面の非重複・空き領域の境界値 |
 

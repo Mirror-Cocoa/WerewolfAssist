@@ -315,10 +315,64 @@ final class GameSession {
 
 // 画面の狭い箇所だけに使う省略名。名簿・ピッカー・モデルには元の名前を保持する。
 enum PlayerNameDisplay {
+    /// 狭い画面の通常の名前表示を、文字単位で最大4文字に収める。
     static func compact(_ name: String) -> String {
         let maximumCharacters = 4
         guard name.count > maximumCharacters else { return name }
         return String(name.prefix(maximumCharacters - 1)) + "…"
+    }
+
+    /// 議論画面で共通利用するUUID単位の識別名。座席番号は名前で区別できない場合だけ使用する。
+    struct DiscussionName {
+        let prefix: String
+        let displayName: String
+        let seatNumber: String?
+    }
+
+    /// 全座席の名前から最短の一意な先頭部分を求める。
+    /// 4文字以内で区別できない場合（完全同名・長い共通部分など）は固定の座席順による番号を使う。
+    /// 死亡・CO・日付は参照しないため、対戦中に判定者の表記が変化しない。
+    static func discussionNames(_ players: [Player]) -> [UUID: DiscussionName] {
+        let reservedNumbers = Set(players.indices.map { "#\($0 + 1)" })
+        var prefixes: [UUID: String] = [:]
+        var fallbackIDs = Set<UUID>()
+
+        for (index, player) in players.enumerated() {
+            var candidate = ""
+            for character in player.name.prefix(4) {
+                candidate.append(character)
+                if !reservedNumbers.contains(candidate),
+                   !players.contains(where: { $0.id != player.id && $0.name.hasPrefix(candidate) }) {
+                    prefixes[player.id] = candidate
+                    break
+                }
+            }
+            if prefixes[player.id] == nil {
+                prefixes[player.id] = "#\(index + 1)"
+                fallbackIDs.insert(player.id)
+            }
+        }
+
+        // 従来の4文字表示が一意で判定者の省略名を含む場合はそのまま維持する。
+        // 「…」を含む実名や座席番号風の実名でも、他人の識別名と衝突させない。
+        let compactNames = players.map { compact($0.name) }
+        var result: [UUID: DiscussionName] = [:]
+        for (index, player) in players.enumerated() {
+            guard let prefix = prefixes[player.id] else { continue }
+            if fallbackIDs.contains(player.id) {
+                result[player.id] = DiscussionName(prefix: prefix, displayName: prefix, seatNumber: prefix)
+                continue
+            }
+            let ordinary = compactNames[index]
+            let canKeep = ordinary.hasPrefix(prefix)
+                && !reservedNumbers.contains(ordinary)
+                && compactNames.filter { $0 == ordinary }.count == 1
+                && !prefixes.contains { $0.key != player.id && $0.value == ordinary }
+            result[player.id] = DiscussionName(prefix: prefix,
+                                               displayName: canKeep ? ordinary : prefix,
+                                               seatNumber: nil)
+        }
+        return result
     }
 }
 

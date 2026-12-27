@@ -219,6 +219,7 @@ final class GameFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["discussion.end"].isEnabled)
         saveScreenshot(in: app, name: "CO管理・横向き右ペイン")
         tap(done)
+        waitForCOClosed(in: app)
         assertHittable(seat)
         assertSameFrame(seat.frame, seatFrame)
         XCTAssertTrue(app.buttons["discussion.end"].isEnabled)
@@ -277,7 +278,7 @@ final class GameFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["co.done"].exists, "0.5秒未満ではペインを開かないこと")
         // 長押しのしきい値に達する前に移動して、ペインを開かず占い結果を登録する。
         seat.press(forDuration: 0.15, thenDragTo: target)
-        waitForValue("U○", of: target)
+        waitForValue("UI A○", of: target)
         XCTAssertFalse(app.buttons["co.done"].exists)
 
         // 黒の入力モードのままCOを撤回でき、長押し後に移動しても既存の白結果を上書きしない。
@@ -314,11 +315,13 @@ final class GameFlowUITests: XCTestCase {
         waitForLabel("撤回済みの結果を確認できます。再COすると結果入力ができます。", of: note)
         saveScreenshot(in: app, name: "CO管理・撤回後の説明文")
         tap(done)
+        waitForCOClosed(in: app)
         waitForValue("占い師 撤回済み", of: seat)
+        assertHittable(seat)
         XCTAssertFalse(pane.exists, "完了でペインが閉じること")
         assertSameFrame(seat.frame, seatFrame)
         XCTAssertTrue(app.buttons["discussion.end"].isEnabled, "閉じると対戦操作に戻れること")
-        waitForValue("U○(撤)", of: target)
+        waitForValue("UI A○(撤)", of: target)
 
         seat.press(forDuration: 0.9)
         tapCOAction(app.buttons["co.reactivate.fortune"], in: app)
@@ -335,6 +338,7 @@ final class GameFlowUITests: XCTestCase {
         tap(confirmation.buttons["削除"])
         XCTAssertTrue(app.staticTexts["登録されたCOはありません。"].waitForExistence(timeout: uiWaitTimeout))
         tap(app.buttons["co.done"])
+        waitForCOClosed(in: app)
         // 役職が消えた状態では同じ役職を改めて登録できることを確認する。
         tap(seat)
         waitForValue("占い師 CO", of: seat)
@@ -451,6 +455,20 @@ final class GameFlowUITests: XCTestCase {
         }
         let closed = XCTNSPredicateExpectation(predicate: predicate, object: app)
         assertWaitCompleted(closed, message: "入力シートとキーボードが閉じること", file: file, line: line)
+    }
+
+    /// 完了後の閉じるアニメーションとAX階層の更新を待つ。閉じなければ既存の上限で失敗し、画面を記録する。
+    @MainActor
+    private func waitForCOClosed(in app: XCUIApplication,
+                                 file: StaticString = #filePath, line: UInt = #line) {
+        let pane = app.descendants(matching: .any).matching(identifier: "co.pane").firstMatch
+        let done = app.buttons["co.done"]
+        let predicate = NSPredicate { _, _ in
+            !pane.exists && !done.exists
+        }
+        let closed = XCTNSPredicateExpectation(predicate: predicate, object: app)
+        assertWaitCompleted(closed, message: "完了でCO管理ペインと完了ボタンが閉じること", file: file, line: line)
+        waitForEnabled(true, of: app.buttons["discussion.end"], file: file, line: line)
     }
 
     /// 指定のボタンの存在と有効・無効状態を待ち、初期配置の開始可否を検証する。

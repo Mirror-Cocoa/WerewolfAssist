@@ -121,7 +121,8 @@ struct DiscussionBoardView: View {
                             .contentShape(Rectangle())
                             .gesture(seatGesture(slot: slot, layout: layout))
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(Text(viewModel.name(of: seat.id)))
+                            .accessibilityLabel(Text(seat.seatNumber.map { viewModel.name(of: seat.id) + "、" + $0 }
+                                                     ?? viewModel.name(of: seat.id)))
                             .accessibilityValue(Text(statusDescription(seat)))
                             .accessibilityAddTraits(.isButton)
                             .accessibilityIdentifier("discussion.seat.\(seat.id.uuidString)")
@@ -155,16 +156,26 @@ struct DiscussionBoardView: View {
         }
     }
 
+    /// 名前を保持しつつ、必要な座席には判定記号と共通の短い番号を表示する。
     private func seatLabel(_ seat: DiscussionSeatPresentation) -> some View {
         ZStack {
             Rectangle()
                 .fill(Color(red: 0.90, green: 1, blue: 0.90))
-            Text(seat.name)
-                .font(.system(size: 15))
-                .foregroundColor(.black)
-                .lineLimit(1)
-                .minimumScaleFactor(0.35)
-                .padding(.horizontal, 1)
+            VStack(spacing: 0) {
+                if let number = seat.seatNumber {
+                    Text(number)
+                        .font(.system(size: 10, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                }
+                Text(seat.name)
+                    .font(.system(size: seat.seatNumber == nil ? 15 : 11))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.35)
+            }
+            .foregroundColor(.black)
+            .padding(.horizontal, 1)
+            .zIndex(seat.seatNumber == nil ? 0 : 1)
             if let cause = seat.deathCause {
                 Image(cause == .hang ? "ghost" : "knife")
                     .resizable()
