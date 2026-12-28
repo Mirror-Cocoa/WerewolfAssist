@@ -128,8 +128,10 @@ enum UITestFixture: String, CaseIterable {
             precondition(session.recordCO(playerID: id, role: .spirit))
         }
         for id in ids.suffix(6) {
+            precondition(session.recordFortune(from: ids[0], to: ids[1], result: .white))
             precondition(session.advanceDay(hanged: id, killed: []))
         }
+        precondition(session.recordFortune(from: ids[0], to: ids[1], result: .white))
     }
 }
 #endif

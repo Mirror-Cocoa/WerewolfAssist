@@ -12,7 +12,7 @@
 | `testSelectParticipantsAndCompleteGame` | 本人指定済み名簿 | 人数入力 → 不足時は次へが無効 → 3人選択 → 対戦開始・終了 → 本人指定保持 |
 | `testPortraitDashboard` | 初期配置準備済み | 役職フッター・結果表のスクロール・座席位置 |
 | `testResultTableDisplaySettings` | 初期配置準備済み | ヘルプ・ピンチ・倍率保存 |
-| `testResultTableFrozenHeaders` | 12人・7日分・占霊各8CO | 実スクロールで日付行・左端列の固定、占い→霊能→占いの固定見出し切り替えと座標を検証 |
+| `testResultTableFrozenHeaders` | 12人・7日分・占霊各8CO | 実スクロールで結果セルの移動を確認し、日付行との同量の横移動・左端列の固定、占い→霊能→占いの固定見出し切り替えを座標で検証 |
 | `testCOManagement` | 初期配置準備済み | CO、短押し/長押し/ドラッグ、撤回、結果保持、再CO、削除確認 |
 | `testTimerAndLandscapeDashboard` | 初期配置準備済み | CO登録 → タイマー開始・回転・右ペイン・一時停止・再開・停止・縦向き復帰 |
 
@@ -54,7 +54,7 @@ Debug アプリに `--ui-testing` を渡した場合だけ、専用の UserDefau
 | `roster` | 固定名の4人、本人未指定 |
 | `markedRoster` | 4人と本人指定 |
 | `readySetup` | 4人と本人指定、人数4・座席選択済み |
-| `resultTable` | 12人・座席選択済み。対戦開始時に通常のAPIで占霊各8CO・7日分を登録 |
+| `resultTable` | 12人・座席選択済み。対戦開始時に通常のAPIで占霊各8CO・7日分の占い結果を登録 |
 
 `readySetup` は初期配置の通常の ViewModel API（人数設定・参加者選択）を利用し、対戦セッションは実画面から生成する。フィクスチャの初期状態と準備範囲はユニットテストでも検証する。標準 UserDefaults は削除・変更しない。AppRootView から画面へ同一の専用保存先を渡す。通常起動は標準 UserDefaults を使う。Release にはフィクスチャ処理を含めず、UI テストは Debug 以外ではスキップする。専用領域を毎回初期化するため、CI は従来どおり並列実行を無効にする。
 

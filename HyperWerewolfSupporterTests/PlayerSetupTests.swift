@@ -198,6 +198,7 @@ final class PlayerSetupTests: XCTestCase {
                         XCTAssertEqual(session.latestDay, fixture == .resultTable ? 7 : 1)
                         XCTAssertEqual(session.claimants(for: .fortune).count, fixture == .resultTable ? 8 : 0)
                         XCTAssertEqual(session.claimants(for: .spirit).count, fixture == .resultTable ? 8 : 0)
+                        XCTAssertEqual(session.state.fortuneResults.count, fixture == .resultTable ? 7 : 0)
                     } else {
                         XCTAssertNil(model.state.seatCount)
                         XCTAssertEqual(model.state.selectedPlayerIDs, initial)

@@ -403,29 +403,10 @@ struct DiscussionResultTableView<Corner: View>: View {
             let fixed = metrics.frozenSize(in: geometry.size)
             let width = max(geometry.size.width, fixed.width + daysWidth)
             ZStack(alignment: .topLeading) {
-                ScrollView([.horizontal, .vertical]) {
-                    VStack(spacing: 0) {
-                        // 日付・役職の行はスクロール範囲を確保するための空行。
-                        // 実際の文字は固定レイヤーに一度だけ描画する。
-                        Color.clear.frame(height: fixed.height)
-                        ForEach(resultRows) { row in
-                            HStack(spacing: 0) {
-                                Color.clear.frame(width: fixed.width, height: metrics.rowHeight)
-                                if !row.isHeader {
-                                    dayCells(row, height: metrics.rowHeight)
-                                }
-                            }
-                            .frame(width: width, height: metrics.rowHeight, alignment: .leading)
-                        }
-                    }
-                    .frame(minWidth: geometry.size.width, minHeight: geometry.size.height, alignment: .topLeading)
-                    .background(GeometryReader { content in
-                        Color.clear.preference(key: DiscussionResultScrollOriginKey.self,
-                            value: content.frame(in: .named(viewportSpace)).origin)
-                    })
-                }
-                .accessibilityLabel("議論の結果表")
-                .accessibilityIdentifier(identifierPrefix)
+                trackedScroll(fixed: fixed, viewport: geometry.size, width: width)
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .accessibilityLabel("議論の結果表")
+                    .accessibilityIdentifier(identifierPrefix)
 
                 // ScrollViewの子ではなく兄弟Viewとして重ねるため、
                 // スクロール自身のクリッピングや描画順序に固定見出しが影響されない。
@@ -442,10 +423,54 @@ struct DiscussionResultTableView<Corner: View>: View {
             .coordinateSpace(name: viewportSpace)
             .clipped()
         }
-        .onPreferenceChange(DiscussionResultScrollOriginKey.self) { scrollOrigin = $0 }
         .background(Color.white)
         .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.35), lineWidth: 0.5)
             .allowsHitTesting(false))
+    }
+
+    /// iOS 18以降はScrollView自身が通知するcontentOffsetを使用する。
+    /// 旧OSでは従来どおりビューの座標を測る。固定レイヤーはどちらも同じ原点を参照する。
+    @ViewBuilder
+    private func trackedScroll(fixed: CGSize, viewport: CGSize, width: CGFloat) -> some View {
+        if #available(iOS 18.0, *) {
+            ScrollView([.horizontal, .vertical]) {
+                scrollContent(fixed: fixed, viewport: viewport, width: width)
+            }
+            .onScrollGeometryChange(for: CGPoint.self) { geometry in
+                CGPoint(x: -geometry.contentOffset.x - geometry.contentInsets.leading,
+                        y: -geometry.contentOffset.y - geometry.contentInsets.top)
+            } action: { _, origin in
+                scrollOrigin = origin
+            }
+        } else {
+            ScrollView([.horizontal, .vertical]) {
+                scrollContent(fixed: fixed, viewport: viewport, width: width)
+                    .background(GeometryReader { content in
+                        Color.clear.preference(key: DiscussionResultScrollOriginKey.self,
+                            value: content.frame(in: .named(viewportSpace)).origin)
+                    })
+            }
+            .onPreferenceChange(DiscussionResultScrollOriginKey.self) { scrollOrigin = $0 }
+        }
+    }
+
+    /// 実スクロールの内容には通常の結果セルだけを描画し、見出しの分の空間を確保する。
+    private func scrollContent(fixed: CGSize, viewport: CGSize, width: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(width: width, height: fixed.height)
+            ForEach(Array(resultRows.enumerated()), id: \.element.id) { index, row in
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: fixed.width, height: metrics.rowHeight)
+                    if !row.isHeader {
+                        dayCells(row, height: metrics.rowHeight, bodyRowIndex: index)
+                    }
+                }
+                .frame(width: width, height: metrics.rowHeight, alignment: .leading)
+            }
+        }
+        .frame(width: width, height: max(viewport.height,
+                fixed.height + CGFloat(resultRows.count) * metrics.rowHeight), alignment: .topLeading)
+        .contentShape(Rectangle())
     }
 
     /// 通常の判定者列は縦だけ追従。役職行は横だけ追従する日付部分と、
@@ -459,7 +484,7 @@ struct DiscussionResultTableView<Corner: View>: View {
                    naturalY + metrics.rowHeight > fixed.height, naturalY < viewport.height {
                     resultCell(row, cell: title, width: fixed.width, height: metrics.rowHeight)
                         .accessibilityIdentifier(identifierPrefix + ".title.\(index)")
-                        .offset(y: naturalY)
+                        .position(x: fixed.width / 2, y: naturalY + metrics.rowHeight / 2)
                 }
             }
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
@@ -471,7 +496,8 @@ struct DiscussionResultTableView<Corner: View>: View {
                         ZStack(alignment: .topLeading) {
                             Color.white
                             dayCells(row, height: metrics.rowHeight)
-                                .offset(x: fixed.width + scrollOrigin.x)
+                                .position(x: fixed.width + scrollOrigin.x + daysWidth / 2,
+                                          y: metrics.rowHeight / 2)
                             if let title = row.cells.first {
                                 resultCell(row, cell: title, width: fixed.width, height: metrics.rowHeight)
                                     .accessibilityIdentifier(identifierPrefix + ".role.\(title.text)")
@@ -479,7 +505,7 @@ struct DiscussionResultTableView<Corner: View>: View {
                         }
                         .frame(width: viewport.width, height: metrics.rowHeight, alignment: .topLeading)
                         .clipped()
-                        .offset(y: y)
+                        .position(x: viewport.width / 2, y: y + metrics.rowHeight / 2)
                     }
                 }
             }
@@ -494,23 +520,29 @@ struct DiscussionResultTableView<Corner: View>: View {
             Color.white
             if let row = dateRow {
                 dayCells(row, height: fixed.height)
-                    .offset(x: fixed.width + scrollOrigin.x)
+                    .position(x: fixed.width + scrollOrigin.x + daysWidth / 2,
+                              y: fixed.height / 2)
             }
         }
         .frame(width: viewport.width, height: fixed.height, alignment: .topLeading)
         .clipped()
     }
 
-    private func dayCells(_ row: DiscussionGridRow, height: CGFloat) -> some View {
+    private func dayCells(_ row: DiscussionGridRow, height: CGFloat, bodyRowIndex: Int? = nil) -> some View {
         HStack(spacing: 0) {
             ForEach(row.cells.filter { $0.column > 0 }) { cell in
                 resultCell(row, cell: cell, width: metrics.cellWidth * CGFloat(cell.span), height: height)
-                    .accessibilityIdentifier(row.id == .days
-                        ? identifierPrefix + ".day.\((cell.column + 1) / 2)"
-                        : identifierPrefix + ".cell.\(row.id).\(cell.column)")
+                    .accessibilityIdentifier(cellIdentifier(row, cell: cell, bodyRowIndex: bodyRowIndex))
             }
         }
         .frame(width: daysWidth, height: height, alignment: .leading)
+    }
+
+    private func cellIdentifier(_ row: DiscussionGridRow, cell: DiscussionGridCell,
+                                bodyRowIndex: Int?) -> String {
+        if let index = bodyRowIndex { return identifierPrefix + ".body.\(index).\(cell.column)" }
+        if row.id == .days { return identifierPrefix + ".day.\((cell.column + 1) / 2)" }
+        return identifierPrefix + ".cell.\(row.id).\(cell.column)"
     }
 
     /// 日付・役職名・結果・撤回状態を文字でも識別できるようにし、役職色は視覚補助として利用する。

@@ -167,13 +167,16 @@ final class GameFlowUITests: XCTestCase {
         let fortune = app.descendants(matching: .any).matching(identifier: prefix + ".role.占").firstMatch
         let spirit = app.descendants(matching: .any).matching(identifier: prefix + ".role.霊").firstMatch
         let title = app.descendants(matching: .any).matching(identifier: prefix + ".title.1").firstMatch
-        for element in [help, day, fortune, title] {
+        let bodyCell = app.descendants(matching: .any).matching(identifier: prefix + ".body.1.5").firstMatch
+        for element in [help, day, fortune, title, bodyCell] {
             XCTAssertTrue(element.waitForExistence(timeout: uiWaitTimeout))
         }
         let helpFrame = help.frame
         let dateFrame = day.frame
         let fortuneFrame = fortune.frame
         let titleFrame = title.frame
+        let bodyFrame = bodyCell.frame
+        XCTAssertFalse(bodyFrame.isEmpty)
         XCTAssertFalse(dateFrame.isEmpty)
         XCTAssertFalse(titleFrame.isEmpty)
         XCTAssertFalse(fortuneFrame.isEmpty)
@@ -182,10 +185,17 @@ final class GameFlowUITests: XCTestCase {
         let start = results.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.70))
         let end = results.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.70))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.25)
+        // 日付だけの変化では、そもそもドラッグが成立したか区別できない。
+        // 実際の結果セルが移動してから、日付が同じ量動いたことを別に検証する。
+        let bodyMovedX = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            bodyCell.exists && bodyCell.frame.minX < bodyFrame.minX - 5
+        }, object: bodyCell)
+        assertWaitCompleted(bodyMovedX, message: "結果セルが横スクロールすること（スクロール領域: \(results.frame)、移動前: \(bodyFrame)、移動後: \(bodyCell.frame)）")
         let movedX = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             day.exists && day.frame.minX < dateFrame.minX - 5
+                && abs((day.frame.minX - dateFrame.minX) - (bodyCell.frame.minX - bodyFrame.minX)) <= 2
         }, object: day)
-        assertWaitCompleted(movedX, message: "日付も結果と一緒に横スクロールすること")
+        assertWaitCompleted(movedX, message: "日付が結果セルと同じ量だけ横スクロールすること（移動前: \(dateFrame)、移動後: \(day.frame)）")
         assertSameFrame(help.frame, helpFrame)
         assertSameFrame(fortune.frame, fortuneFrame)
         assertSameFrame(title.frame, titleFrame)
