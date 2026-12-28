@@ -149,6 +149,9 @@ struct PlayerSetupScreen: View {
             presentWarning("参加者を確認してください", "本人を含めて指定した人数を選択してください。", returnToTitle: false)
             return
         }
+        #if DEBUG
+        UITestFixture.current?.prepareResults(session)
+        #endif
         onStart(session)
     }
 }

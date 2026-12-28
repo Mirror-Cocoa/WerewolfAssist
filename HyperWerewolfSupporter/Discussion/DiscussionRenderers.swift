@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum DiscussionRoleStyle {
     static let roles: [Role] = [.fortune, .spirit, .hunter, .sharer, .madman, .werewolf]
@@ -296,7 +297,7 @@ struct DiscussionResultPanel: View {
     let selectedDay: Int
     @Binding var zoomPercent: Int
     let identifierPrefix: String
-    @GestureState private var pinchScale: CGFloat = 1
+    @State private var pinchScale: CGFloat = 1
     @State private var showsHelp = false
 
     /// 保存された倍率設定を親画面と共有する。ヘルプやピンチの途中状態は表のみに保持する。
@@ -312,24 +313,23 @@ struct DiscussionResultPanel: View {
         DiscussionResultDisplaySettings.magnifiedZoom(zoomPercent, factor: pinchScale)
     }
 
-    /// 1本指の縦横スクロールを残し、2本指のピンチを同時認識する。
+    /// 1本指で縦横スクロールし、2本指でピンチを認識する。
     var body: some View {
         DiscussionResultTableView(
             grid: grid,
             selectedDay: selectedDay,
             metrics: DiscussionResultTableMetrics(zoomPercent: zoom),
-            identifierPrefix: identifierPrefix
+            identifierPrefix: identifierPrefix,
+            onPinchChanged: { pinchScale = $0 },
+            onPinchEnded: { scale, committed in
+                if committed {
+                    zoomPercent = DiscussionResultDisplaySettings.magnifiedZoom(zoomPercent, factor: scale)
+                }
+                pinchScale = 1
+            }
         ) {
             helpButton
         }
-        .contentShape(Rectangle())
-        .simultaneousGesture(
-            MagnificationGesture()
-                .updating($pinchScale) { scale, state, _ in state = scale }
-                .onEnded { scale in
-                    zoomPercent = DiscussionResultDisplaySettings.magnifiedZoom(zoomPercent, factor: scale)
-                }
-        )
         .onAppear {
             zoomPercent = DiscussionResultDisplaySettings.clampedZoom(zoomPercent)
         }
@@ -365,119 +365,302 @@ struct DiscussionResultPanel: View {
     }
 }
 
-/// スクロール領域から読み取った内容の原点を見出しに伝える。座標はこの表の内部だけで共有する。
-private struct DiscussionResultScrollOriginKey: PreferenceKey {
-    static var defaultValue = CGPoint.zero
+/// スクロールのたびにSwiftUIの内容を再生成しないための描画条件。
+private struct DiscussionScrollContentRevision: Equatable {
+    let grid: DiscussionGridProjection
+    let day: Int
+    let metrics: DiscussionResultTableMetrics
+    let fixed: CGSize
+    let size: CGSize
+}
 
-    /// 1つのスクロールコンテンツの最新の座標を使用する。
-    static func reduce(value: inout CGPoint, nextValue: () -> CGPoint) {
-        value = nextValue()
+@MainActor
+private final class DiscussionNativeScrollCoordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate {
+    var revision: DiscussionScrollContentRevision?
+    var onOrigin: (CGPoint) -> Void = { _ in }
+    var onPinchChanged: (CGFloat) -> Void = { _ in }
+    var onPinchEnded: (CGFloat, Bool) -> Void = { _, _ in }
+    private var latestOrigin = CGPoint.zero
+    private var publishedOrigin = CGPoint.zero
+    private var pending = false
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        publish(scrollView.contentOffset)
+    }
+
+    /// UIKitのレイアウト更新中にSwiftUIのStateを書き換えない。最新位置だけを次のメインループで渡す。
+    func publish(_ offset: CGPoint) {
+        latestOrigin = CGPoint(x: -offset.x, y: -offset.y)
+        guard !pending, latestOrigin != publishedOrigin else { return }
+        pending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pending = false
+            guard self.latestOrigin != self.publishedOrigin else { return }
+            self.publishedOrigin = self.latestOrigin
+            self.onOrigin(self.publishedOrigin)
+        }
+    }
+
+    @objc func handlePinch(_ gesture: UIPinchGestureRecognizer) {
+        switch gesture.state {
+        case .began, .changed: onPinchChanged(gesture.scale)
+        case .ended: onPinchEnded(gesture.scale, true)
+        case .cancelled, .failed: onPinchEnded(1, false)
+        default: break
+        }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        otherGestureRecognizer is UIPanGestureRecognizer
     }
 }
 
-/// 日付・判定者・結果を1つの二方向ScrollViewに配置する。
-/// 日付は横方向、判定者は縦方向に結果と自然に移動し、直交方向だけ位置を補正して固定する。
+/// UIKitのネイティブなパンとピンチを使用する。SwiftUIのセルの描画はそのまま使い、
+/// UIScrollViewDelegateから実際のcontentOffsetを固定レイヤーに通知する。
+private struct DiscussionNativeScroll<Content: View>: UIViewControllerRepresentable {
+    let content: Content
+    let revision: DiscussionScrollContentRevision
+    let identifier: String
+    let onOrigin: (CGPoint) -> Void
+    let onPinchChanged: (CGFloat) -> Void
+    let onPinchEnded: (CGFloat, Bool) -> Void
+
+    func makeCoordinator() -> DiscussionNativeScrollCoordinator { DiscussionNativeScrollCoordinator() }
+
+    func makeUIViewController(context: Context) -> Host {
+        let host = Host(content: content, size: revision.size)
+        host.loadViewIfNeeded()
+        let scroll = host.scroll
+        scroll.accessibilityIdentifier = identifier
+        scroll.accessibilityLabel = "議論の結果表"
+        scroll.delegate = context.coordinator
+        // 1本指はパン、2本指は拡大縮小。親SwiftUIのMagnificationGestureと競合させない。
+        scroll.panGestureRecognizer.maximumNumberOfTouches = 1
+        let pinch = UIPinchGestureRecognizer(target: context.coordinator,
+                                              action: #selector(DiscussionNativeScrollCoordinator.handlePinch(_:)))
+        pinch.delegate = context.coordinator
+        scroll.addGestureRecognizer(pinch)
+        context.coordinator.revision = revision
+        context.coordinator.onOrigin = onOrigin
+        context.coordinator.onPinchChanged = onPinchChanged
+        context.coordinator.onPinchEnded = onPinchEnded
+        return host
+    }
+
+    func updateUIViewController(_ host: Host, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.onOrigin = onOrigin
+        coordinator.onPinchChanged = onPinchChanged
+        coordinator.onPinchEnded = onPinchEnded
+        // スクロール中は原点だけが変わるので、HostingControllerのrootViewは更新しない。
+        if coordinator.revision != revision {
+            coordinator.revision = revision
+            host.update(content: content, size: revision.size)
+        }
+        coordinator.publish(host.scroll.contentOffset)
+    }
+
+    final class Host: UIViewController {
+        let scroll = UIScrollView()
+        private let hosting: UIHostingController<Content>
+        private var contentSize: CGSize
+
+        init(content: Content, size: CGSize) {
+            hosting = UIHostingController(rootView: content)
+            contentSize = size
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.backgroundColor = .white
+            scroll.backgroundColor = .white
+            scroll.contentInsetAdjustmentBehavior = .never
+            scroll.frame = view.bounds
+            scroll.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.addSubview(scroll)
+            addChild(hosting)
+            hosting.view.backgroundColor = .clear
+            hosting.view.autoresizingMask = []
+            scroll.addSubview(hosting.view)
+            hosting.didMove(toParent: self)
+            layoutContent()
+        }
+
+        func update(content: Content, size: CGSize) {
+            hosting.rootView = content
+            contentSize = size
+            layoutContent()
+        }
+
+        private func layoutContent() {
+            hosting.view.frame = CGRect(origin: .zero, size: contentSize)
+            scroll.contentSize = contentSize
+        }
+    }
+}
+
+/// 日付と左端列はスクロールの外側に描画する。役職見出しも同じ固定レイヤーで
+/// スクロール原点から表示位置を求め、次の見出しが来たら押し出す。
 struct DiscussionResultTableView<Corner: View>: View {
     let grid: DiscussionGridProjection
     let selectedDay: Int
     let metrics: DiscussionResultTableMetrics
     let identifierPrefix: String
     let corner: Corner
+    let onPinchChanged: (CGFloat) -> Void
+    let onPinchEnded: (CGFloat, Bool) -> Void
     @State private var scrollOrigin = CGPoint.zero
-    @Namespace private var scrollSpace
 
-    /// 左上セルにヘルプを配置し、スクロールしても利用できる状態を保つ。
     init(grid: DiscussionGridProjection, selectedDay: Int, metrics: DiscussionResultTableMetrics,
-         identifierPrefix: String, @ViewBuilder corner: () -> Corner) {
+         identifierPrefix: String, onPinchChanged: @escaping (CGFloat) -> Void,
+         onPinchEnded: @escaping (CGFloat, Bool) -> Void, @ViewBuilder corner: () -> Corner) {
         self.grid = grid
         self.selectedDay = selectedDay
         self.metrics = metrics
         self.identifierPrefix = identifierPrefix
         self.corner = corner()
+        self.onPinchChanged = onPinchChanged
+        self.onPinchEnded = onPinchEnded
     }
 
-    /// 日付以外の行を独立した結果行として描画する。
     private var dateRow: DiscussionGridRow? { grid.rows.first { $0.id == .days } }
     private var resultRows: [DiscussionGridRow] { grid.rows.filter { $0.id != .days } }
+    private var daysWidth: CGFloat { metrics.cellWidth * CGFloat(grid.dayCount * 2) }
 
-    /// 見出しと結果を同じスクロールコンテンツに置くことで列の横位置を常に一致させる。
-    /// 日付・左列は固定し、役職見出しは次の役職に押し出されるまで日付行の直下へ固定する。
     var body: some View {
         GeometryReader { geometry in
             let fixed = metrics.frozenSize(in: geometry.size)
-            let width = max(geometry.size.width, fixed.width + metrics.cellWidth * CGFloat(grid.dayCount * 2))
-            // 高倍率や回転時にも結果行を1行以上表示できる場合だけ2段目を固定する。
-            let pinsRoleHeader = geometry.size.height >= fixed.height + metrics.rowHeight * 2
-            ScrollView([.horizontal, .vertical]) {
-                // 最大16人の有限な行。日付ヘッダーを画面外でも保持して固定位置に描画する。
-                VStack(spacing: 0) {
-                    dateHeader(fixed: fixed, width: width)
-                        .offset(y: -scrollOrigin.y)
-                        .zIndex(2)
-                    ForEach(resultRows) { row in
-                        HStack(spacing: 0) {
-                            if let title = row.cells.first {
-                                resultCell(row, cell: title, width: fixed.width, height: metrics.rowHeight)
-                                    .offset(x: -scrollOrigin.x)
-                                    .zIndex(1)
-                            }
-                            ForEach(row.cells.filter { $0.column > 0 }) { cell in
-                                resultCell(row, cell: cell, width: metrics.cellWidth * CGFloat(cell.span),
-                                           height: metrics.rowHeight)
-                            }
-                        }
-                        .frame(width: width, alignment: .leading)
-                        .background(Color.white)
-                        .offset(y: pinsRoleHeader ? roleHeaderOffset(row) : 0)
-                        .zIndex(row.isHeader ? 1 : 0)
-                    }
-                }
-                // 初日など内容が狭いときも左上を起点にし、追従位置の基準を変えない。
-                .frame(minWidth: geometry.size.width, minHeight: geometry.size.height, alignment: .topLeading)
-                .background(GeometryReader { content in
-                    Color.clear.preference(key: DiscussionResultScrollOriginKey.self,
-                                           value: content.frame(in: .named(scrollSpace)).origin)
-                })
+            let width = max(geometry.size.width, fixed.width + daysWidth)
+            ZStack(alignment: .topLeading) {
+                trackedScroll(fixed: fixed, viewport: geometry.size, width: width)
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+
+                // ScrollViewの子ではなく兄弟Viewとして重ねるため、
+                // スクロール自身のクリッピングや描画順序に固定見出しが影響されない。
+                frozenRows(fixed: fixed, viewport: geometry.size)
+                    .allowsHitTesting(false)
+                frozenDate(fixed: fixed, viewport: geometry.size)
+                    .allowsHitTesting(false)
+                corner
+                    .frame(width: fixed.width, height: fixed.height)
+                    .background(Color(red: 0.95, green: 0.95, blue: 0.98))
+                    .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.25), lineWidth: 0.5))
             }
-            .coordinateSpace(name: scrollSpace)
-            .accessibilityLabel("議論の結果表")
-            .accessibilityIdentifier(identifierPrefix)
-        }
-        .onPreferenceChange(DiscussionResultScrollOriginKey.self) { origin in
-            scrollOrigin = origin
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+            .clipped()
         }
         .background(Color.white)
         .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.35), lineWidth: 0.5)
             .allowsHitTesting(false))
     }
 
-    /// 最初の役職行が日付直下に達すると固定し、次の役職行と重ならない位置まで補正する。
-    private func roleHeaderOffset(_ row: DiscussionGridRow) -> CGFloat {
-        let rows = resultRows
-        guard row.isHeader, let index = rows.firstIndex(where: { $0.id == row.id }) else { return 0 }
-        let nextIndex = rows.indices.dropFirst(index + 1).first { rows[$0].isHeader }
-        return metrics.stickyHeaderOffset(index: index, nextIndex: nextIndex, scrollY: -scrollOrigin.y)
+    private func trackedScroll(fixed: CGSize, viewport: CGSize, width: CGFloat) -> some View {
+        let size = CGSize(width: width, height: max(viewport.height,
+            fixed.height + CGFloat(resultRows.count) * metrics.rowHeight))
+        return DiscussionNativeScroll(
+            content: scrollContent(fixed: fixed, viewport: viewport, width: width),
+            revision: DiscussionScrollContentRevision(grid: grid, day: selectedDay,
+                metrics: metrics, fixed: fixed, size: size),
+            identifier: identifierPrefix,
+            onOrigin: { scrollOrigin = $0 },
+            onPinchChanged: onPinchChanged,
+            onPinchEnded: onPinchEnded)
     }
 
-    /// 日付セルは結果と同じ列幅で描画する。左上ヘルプのみ横方向も固定する。
-    private func dateHeader(fixed: CGSize, width: CGFloat) -> some View {
-        HStack(spacing: 0) {
-            corner
-                .frame(width: fixed.width, height: fixed.height)
-                .background(Color(red: 0.95, green: 0.95, blue: 0.98))
-                .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.25), lineWidth: 0.5))
-                .offset(x: -scrollOrigin.x)
-                .zIndex(1)
-            if let row = dateRow {
-                ForEach(row.cells.filter { $0.column > 0 }) { cell in
-                    resultCell(row, cell: cell, width: metrics.cellWidth * CGFloat(cell.span),
-                               height: fixed.height)
-                        .accessibilityIdentifier(identifierPrefix + ".day.\((cell.column + 1) / 2)")
+    /// 実スクロールの内容には通常の結果セルだけを描画し、見出しの分の空間を確保する。
+    private func scrollContent(fixed: CGSize, viewport: CGSize, width: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(width: width, height: fixed.height)
+            ForEach(Array(resultRows.enumerated()), id: \.element.id) { index, row in
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: fixed.width, height: metrics.rowHeight)
+                    if !row.isHeader {
+                        dayCells(row, height: metrics.rowHeight, bodyRowIndex: index)
+                    }
+                }
+                .frame(width: width, height: metrics.rowHeight, alignment: .leading)
+            }
+        }
+        .frame(width: width, height: max(viewport.height,
+                fixed.height + CGFloat(resultRows.count) * metrics.rowHeight), alignment: .topLeading)
+        .contentShape(Rectangle())
+    }
+
+    /// 通常の判定者列は縦だけ追従。役職行は横だけ追従する日付部分と、
+    /// 左端に固定した役職名を同じ縦位置に描画する。
+    private func frozenRows(fixed: CGSize, viewport: CGSize) -> some View {
+        let rows = resultRows
+        return ZStack(alignment: .topLeading) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                let naturalY = fixed.height + CGFloat(index) * metrics.rowHeight + scrollOrigin.y
+                if !row.isHeader, let title = row.cells.first,
+                   naturalY + metrics.rowHeight > fixed.height, naturalY < viewport.height {
+                    resultCell(row, cell: title, width: fixed.width, height: metrics.rowHeight)
+                        .accessibilityIdentifier(identifierPrefix + ".title.\(index)")
+                        .position(x: fixed.width / 2, y: naturalY + metrics.rowHeight / 2)
+                }
+            }
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                if row.isHeader {
+                    let nextIndex = rows.indices.dropFirst(index + 1).first { rows[$0].isHeader }
+                    let y = fixed.height + metrics.roleHeaderY(index: index, nextIndex: nextIndex,
+                                                               originY: scrollOrigin.y)
+                    if y + metrics.rowHeight > fixed.height, y < viewport.height {
+                        ZStack(alignment: .topLeading) {
+                            Color.white
+                            dayCells(row, height: metrics.rowHeight)
+                                .position(x: fixed.width + scrollOrigin.x + daysWidth / 2,
+                                          y: metrics.rowHeight / 2)
+                            if let title = row.cells.first {
+                                resultCell(row, cell: title, width: fixed.width, height: metrics.rowHeight)
+                                    .accessibilityIdentifier(identifierPrefix + ".role.\(title.text)")
+                            }
+                        }
+                        .frame(width: viewport.width, height: metrics.rowHeight, alignment: .topLeading)
+                        .clipped()
+                        .position(x: viewport.width / 2, y: y + metrics.rowHeight / 2)
+                    }
                 }
             }
         }
-        .frame(width: width, height: fixed.height, alignment: .leading)
-        .background(Color.white)
+        .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
+        .clipped()
+    }
+
+    /// 日付は縦位置を固定し、横スクロールだけ反映。ヘルプは別レイヤーで固定する。
+    private func frozenDate(fixed: CGSize, viewport: CGSize) -> some View {
+        ZStack(alignment: .topLeading) {
+            Color.white
+            if let row = dateRow {
+                dayCells(row, height: fixed.height)
+                    .position(x: fixed.width + scrollOrigin.x + daysWidth / 2,
+                              y: fixed.height / 2)
+            }
+        }
+        .frame(width: viewport.width, height: fixed.height, alignment: .topLeading)
+        .clipped()
+    }
+
+    private func dayCells(_ row: DiscussionGridRow, height: CGFloat, bodyRowIndex: Int? = nil) -> some View {
+        HStack(spacing: 0) {
+            ForEach(row.cells.filter { $0.column > 0 }) { cell in
+                resultCell(row, cell: cell, width: metrics.cellWidth * CGFloat(cell.span), height: height)
+                    .accessibilityIdentifier(cellIdentifier(row, cell: cell, bodyRowIndex: bodyRowIndex))
+            }
+        }
+        .frame(width: daysWidth, height: height, alignment: .leading)
+    }
+
+    private func cellIdentifier(_ row: DiscussionGridRow, cell: DiscussionGridCell,
+                                bodyRowIndex: Int?) -> String {
+        if let index = bodyRowIndex { return identifierPrefix + ".body.\(index).\(cell.column)" }
+        if row.id == .days { return identifierPrefix + ".day.\((cell.column + 1) / 2)" }
+        return identifierPrefix + ".cell.\(row.id).\(cell.column)"
     }
 
     /// 日付・役職名・結果・撤回状態を文字でも識別できるようにし、役職色は視覚補助として利用する。
@@ -507,6 +690,7 @@ struct DiscussionResultTableView<Corner: View>: View {
             }
         }
         .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.25), lineWidth: 0.5))
+        .accessibilityElement(children: .combine)
     }
 
     /// 役職スタイルの色を共通参照し、白に重ねて淡くする。撤回履歴を優先表示する。

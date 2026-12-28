@@ -74,6 +74,12 @@ final class BoardLayoutTests: XCTestCase {
         XCTAssertEqual(metrics.stickyHeaderOffset(index: 3, nextIndex: nil, scrollY: 4 * h), h)
         XCTAssertEqual(metrics.stickyHeaderOffset(index: 0, nextIndex: 1, scrollY: h), 0)
         XCTAssertEqual(metrics.stickyHeaderOffset(index: 0, nextIndex: 3, scrollY: -h), 0)
+        // 固定レイヤーで実際に描画される位置を検証（補正量だけではない）。
+        XCTAssertEqual(metrics.roleHeaderY(index: 0, nextIndex: 3, originY: -h), 0)
+        XCTAssertEqual(metrics.roleHeaderY(index: 0, nextIndex: 3, originY: -2.5 * h), -0.5 * h)
+        XCTAssertEqual(metrics.roleHeaderY(index: 3, nextIndex: nil, originY: -2.5 * h), 0.5 * h)
+        XCTAssertEqual(metrics.roleHeaderY(index: 3, nextIndex: nil, originY: -4 * h), 0)
+        XCTAssertEqual(metrics.roleHeaderY(index: 0, nextIndex: 3, originY: h), h)
     }
 
     /// 固定行列は画面の空き領域をすべて占有せず、最大倍率・狭小領域でも結果欄に余地を残す。

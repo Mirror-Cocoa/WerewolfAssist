@@ -70,7 +70,7 @@ struct AppRootView: View {
 #if DEBUG
 /// UI テストごとに必要な前提だけを用意する。通常起動・配信ビルドでは使わない。
 enum UITestFixture: String, CaseIterable {
-    case empty, roster, markedRoster, readySetup
+    case empty, roster, markedRoster, readySetup, resultTable
 
     /// 明示的なテスト起動の場合だけフィクスチャを選択する。不明な指定を通常起動へフォールバックしない。
     static var current: UITestFixture? {
@@ -88,12 +88,13 @@ enum UITestFixture: String, CaseIterable {
     func makeRegistry() -> PlayerRegistry {
         var registry = PlayerRegistry()
         guard self != .empty else { return registry }
-        for name in ["UI Alice", "UI Bob", "UI Carol", "UI Dave"] {
+        let names = self == .resultTable ? (1...12).map { "参加者\($0)" } : ["UI Alice", "UI Bob", "UI Carol", "UI Dave"]
+        for name in names {
             guard registry.add(name: name) else {
                 preconditionFailure("UI テスト用の参加者を登録できませんでした")
             }
         }
-        if self == .markedRoster || self == .readySetup {
+        if self == .markedRoster || self == .readySetup || self == .resultTable {
             registry.markYourself(id: registry.players[0].id)
         }
         return registry
@@ -103,8 +104,8 @@ enum UITestFixture: String, CaseIterable {
     /// セッションはここで生成せず、実画面の「次へ」を押したときに通常の開始処理を実行する。
     @MainActor
     func prepareSetup(_ model: PlayerSetupViewModel) {
-        guard self == .readySetup else { return }
-        guard model.chooseSeatCount(4) else {
+        guard self == .readySetup || self == .resultTable else { return }
+        guard model.chooseSeatCount(self == .resultTable ? 12 : 4) else {
             preconditionFailure("UI テスト用の人数を設定できませんでした")
         }
         for player in model.state.registry.players.dropFirst() {
@@ -115,6 +116,22 @@ enum UITestFixture: String, CaseIterable {
         guard model.state.canStart else {
             preconditionFailure("UI テスト用の初期配置が開始可能になりませんでした")
         }
+    }
+
+    /// 固定ヘッダーの回帰テストに限り、十分な縦横スクロール量を正規のモデルAPIで用意する。
+    @MainActor
+    func prepareResults(_ session: GameSession) {
+        guard self == .resultTable else { return }
+        let ids = session.state.players.map(\.id)
+        for id in ids.prefix(8) {
+            precondition(session.recordCO(playerID: id, role: .fortune))
+            precondition(session.recordCO(playerID: id, role: .spirit))
+        }
+        for id in ids.suffix(6) {
+            precondition(session.recordFortune(from: ids[0], to: ids[1], result: .white))
+            precondition(session.advanceDay(hanged: id, killed: []))
+        }
+        precondition(session.recordFortune(from: ids[0], to: ids[1], result: .white))
     }
 }
 #endif
