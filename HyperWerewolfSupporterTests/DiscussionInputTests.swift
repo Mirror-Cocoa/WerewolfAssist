@@ -154,7 +154,7 @@ final class DiscussionInputTests: XCTestCase {
         let ids = session.state.players.map { $0.id }
         var days = DiscussionDayInput()
         XCTAssertEqual(days.request(day: 2, in: session), .showPicker)
-        XCTAssertEqual(days.componentCount, 1)
+        XCTAssertFalse(days.selectingKilled)
         XCTAssertEqual(days.finish(selection: nil, in: session), .cancelled)
         XCTAssertEqual(session.state.currentDay, 1)
 
@@ -162,7 +162,7 @@ final class DiscussionInputTests: XCTestCase {
             XCTAssertEqual(days.request(day: 2, in: session), .showPicker)
             let hang = try XCTUnwrap(days.choices.firstIndex(of: .player(ids[2])))
             XCTAssertEqual(days.finish(selection: [hang], in: session), .showKilledPicker)
-            XCTAssertEqual(days.componentCount, 2)
+            XCTAssertTrue(days.selectingKilled)
             XCTAssertFalse(days.choices.contains(.player(ids[2])))
             XCTAssertEqual(session.player(id: ids[2])?.isAlive, true)
             let victim = try XCTUnwrap(days.choices.firstIndex(of: .player(ids[5])))
@@ -185,8 +185,12 @@ final class DiscussionInputTests: XCTestCase {
             let hang = try XCTUnwrap(days.choices.firstIndex(of: .player(ids[2])))
             XCTAssertEqual(days.finish(selection: [hang], in: session), .showKilledPicker)
             let gj = try XCTUnwrap(days.choices.firstIndex(of: .noDeath))
-            var rows = try victims.map { try XCTUnwrap(days.choices.firstIndex(of: .player(ids[$0]))) }
-            while rows.count < 2 { rows.append(gj) }
+            let rows: [Int]
+            if victims.isEmpty {
+                rows = [gj]
+            } else {
+                rows = try victims.map { try XCTUnwrap(days.choices.firstIndex(of: .player(ids[$0]))) }
+            }
             XCTAssertEqual(days.finish(selection: rows, in: session), .advanced)
             XCTAssertEqual(session.state.currentDay, 2)
             XCTAssertEqual(session.player(id: ids[2])?.death?.cause, .hang)
@@ -194,6 +198,15 @@ final class DiscussionInputTests: XCTestCase {
                 XCTAssertEqual(session.player(id: ids[index])?.isAlive, !victims.contains(index))
             }
             XCTAssertTrue(days.choices.isEmpty)
+            let presentation = DiscussionPresentation(session: session)
+            let grid = DiscussionGridProjection(rows: presentation.resultRows, latestDay: presentation.latestDay)
+            let killed = try XCTUnwrap(grid.rows.first { $0.id == .killed })
+            let first = try XCTUnwrap(killed.cells.first { $0.column == 1 })
+            XCTAssertEqual(first.span, victims.count == 2 ? 1 : 2)
+            XCTAssertEqual(first.text, victims.first.map { session.name(of: ids[$0]) } ?? "GJ")
+            XCTAssertEqual(killed.cells.first { $0.column == 2 }?.text,
+                           victims.dropFirst().first.map { session.name(of: ids[$0]) })
+            XCTAssertEqual(killed.cells.last?.span, 2, "未確定の最新日は1セル")
             XCTAssertEqual(days.request(day: 1, in: session), .selected)
         }
     }

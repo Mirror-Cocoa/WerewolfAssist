@@ -223,14 +223,14 @@ struct GameSessionSmokeTests {
             return index
         }
         precondition(days.request(day: 2, in: session) == .showPicker)
-        precondition(days.componentCount == 1)
+        precondition(!days.selectingKilled)
         precondition(days.finish(selection: nil, in: session) == .cancelled)
         precondition(session.state.currentDay == 1)
 
         precondition(days.request(day: 2, in: session) == .showPicker)
         let hang = row(.player(c))
         precondition(days.finish(selection: [hang], in: session) == .showKilledPicker)
-        precondition(days.componentCount == 2)
+        precondition(days.selectingKilled)
         precondition(!days.choices.contains(.player(c)))
         precondition(session.player(id: c)?.isAlive == true)
         let duplicate = row(.player(f))
@@ -295,7 +295,7 @@ struct GameSessionSmokeTests {
         let secondHang = row(.player(c))
         precondition(days.finish(selection: [secondHang], in: replay) == .showKilledPicker)
         let noDeath = row(.noDeath)
-        precondition(days.finish(selection: [noDeath, noDeath], in: replay) == .advanced)
+        precondition(days.finish(selection: [noDeath], in: replay) == .advanced)
         precondition(replay.state.currentDay == 2 && replay.player(id: f)?.isAlive == true)
 
         precondition(days.request(day: 3, in: replay) == .showPicker)

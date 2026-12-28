@@ -18,6 +18,7 @@ final class BoardLayoutTests: XCTestCase {
             XCTAssertEqual(metrics.fontSize, standard.fontSize * scale, accuracy: 0.001)
             XCTAssertEqual(metrics.statusFontSize, standard.statusFontSize * scale, accuracy: 0.001)
             XCTAssertEqual(metrics.rowHeight, standard.rowHeight * scale, accuracy: 0.001)
+            XCTAssertEqual(metrics.headerHeight, metrics.rowHeight)
             XCTAssertEqual(metrics.cellWidth, standard.cellWidth * scale, accuracy: 0.001)
             XCTAssertEqual(metrics.titleWidth, standard.titleWidth * scale, accuracy: 0.001)
         }
@@ -27,7 +28,6 @@ final class BoardLayoutTests: XCTestCase {
     func testResultTableZoomClampsAndStepsWithinAllowedRange() {
         typealias Settings = DiscussionResultDisplaySettings
         XCTAssertEqual(Settings.defaultZoom, 100)
-        XCTAssertTrue(Settings.defaultShowsControls)
         XCTAssertEqual(Settings.clampedZoom(Int.min), 80)
         XCTAssertEqual(Settings.clampedZoom(Int.max), 160)
         XCTAssertEqual(Settings.adjustedZoom(80, increasing: false), 80)
@@ -35,6 +35,12 @@ final class BoardLayoutTests: XCTestCase {
         XCTAssertEqual(Settings.adjustedZoom(100, increasing: true), 110)
         XCTAssertEqual(Settings.adjustedZoom(110, increasing: false), 100)
         XCTAssertEqual(Settings.adjustedZoom(Int.max, increasing: true), 160)
+        XCTAssertEqual(Settings.magnifiedZoom(100, factor: 1.25), 125)
+        XCTAssertEqual(Settings.magnifiedZoom(125, factor: 0.8), 100)
+        XCTAssertEqual(Settings.magnifiedZoom(100, factor: 0.01), 80)
+        XCTAssertEqual(Settings.magnifiedZoom(100, factor: 100), 160)
+        XCTAssertEqual(Settings.magnifiedZoom(100, factor: .nan), 100)
+        XCTAssertEqual(Settings.magnifiedZoom(100, factor: .infinity), 100)
         XCTAssertEqual(DiscussionResultTableMetrics(zoomPercent: Int.min),
                        DiscussionResultTableMetrics(zoomPercent: 80))
     }
@@ -48,18 +54,26 @@ final class BoardLayoutTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let zoom = AppStorage(wrappedValue: Settings.defaultZoom, Settings.zoomKey, store: defaults)
-        let controls = AppStorage(wrappedValue: Settings.defaultShowsControls, Settings.controlsKey, store: defaults)
         XCTAssertEqual(zoom.wrappedValue, 100)
-        XCTAssertTrue(controls.wrappedValue)
 
         zoom.wrappedValue = 120
-        controls.wrappedValue = false
 
         let reopened = try XCTUnwrap(UserDefaults(suiteName: suite))
         let restoredZoom = AppStorage(wrappedValue: Settings.defaultZoom, Settings.zoomKey, store: reopened)
-        let restoredControls = AppStorage(wrappedValue: Settings.defaultShowsControls, Settings.controlsKey, store: reopened)
         XCTAssertEqual(restoredZoom.wrappedValue, 120)
-        XCTAssertFalse(restoredControls.wrappedValue)
+    }
+
+    /// 占いが日付直下に固定され、次の霊能見出しに押し出されて切り替わることを検証する。
+    func testStickyRoleHeadersFollowAndPushOff() {
+        let metrics = DiscussionResultTableMetrics(zoomPercent: 100)
+        let h = metrics.rowHeight
+        XCTAssertEqual(metrics.stickyHeaderOffset(index: 0, nextIndex: 3, scrollY: 0), 0)
+        XCTAssertEqual(metrics.stickyHeaderOffset(index: 0, nextIndex: 3, scrollY: h), h)
+        XCTAssertEqual(metrics.stickyHeaderOffset(index: 0, nextIndex: 3, scrollY: 2.5 * h), 2 * h)
+        XCTAssertEqual(metrics.stickyHeaderOffset(index: 3, nextIndex: nil, scrollY: 2.5 * h), 0)
+        XCTAssertEqual(metrics.stickyHeaderOffset(index: 3, nextIndex: nil, scrollY: 4 * h), h)
+        XCTAssertEqual(metrics.stickyHeaderOffset(index: 0, nextIndex: 1, scrollY: h), 0)
+        XCTAssertEqual(metrics.stickyHeaderOffset(index: 0, nextIndex: 3, scrollY: -h), 0)
     }
 
     /// 固定行列は画面の空き領域をすべて占有せず、最大倍率・狭小領域でも結果欄に余地を残す。

@@ -142,8 +142,10 @@ struct DiscussionPresentation {
             for day in 2...session.latestDay {
                 let victims = state.players.filter { $0.death?.day == day && $0.death?.cause == .killed }
                 let column = day * 2 - 3
-                killed.values[column] = victims.first.map { name($0.id) } ?? "-"
-                killed.values[column + 1] = victims.dropFirst().first.map { name($0.id) } ?? "-"
+                killed.values[column] = victims.first.map { name($0.id) } ?? "GJ"
+                if let second = victims.dropFirst().first {
+                    killed.values[column + 1] = name(second.id)
+                }
             }
         }
         rows.append(killed)
