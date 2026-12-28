@@ -6,10 +6,26 @@ struct ParticipantRegistrationView: View {
     // インスタンスの所有者は画面単位の StateObject。View は変更を監視する。
     @ObservedObject var viewModel: ParticipantRegistrationViewModel
     @State private var showSaveError = false
+    @State private var showBatchEditor = false
 
     /// 保存済み名簿の一覧と編集モード、名前入力シートを描画し、操作を ViewModel に通知する。
     var body: some View {
         List {
+            if viewModel.isEditing {
+                Section {
+                    Button {
+                        showBatchEditor = true
+                    } label: {
+                        Label("複数名・仮名を追加", systemImage: "person.2.badge.plus")
+                    }
+                    .accessibilityIdentifier("participants.bulkAdd")
+                    .sheet(isPresented: $showBatchEditor) {
+                        ParticipantBatchEditor(registry: viewModel.registry) { names, _, _ in
+                            viewModel.addParticipants(names: names)
+                        }
+                    }
+                }
+            }
             Section {
                 if viewModel.registry.players.isEmpty {
                     Text("「追加・削除」から＋を押して参加者を登録してください。")
@@ -157,6 +173,141 @@ private struct ParticipantNameEditor: View {
     private func save() {
         if !onSave(name) {
             showValidationError = true
+        }
+    }
+}
+
+
+// 名簿と初期配置の共通入力画面。保存先・座席への反映は呼び出し側に委ねる。
+@MainActor
+struct ParticipantBatchEditor: View {
+    private enum Mode: String, CaseIterable {
+        case names = "名前を入力"
+        case placeholders = "仮名を生成"
+    }
+
+    let registry: PlayerRegistry
+    let availableSeats: Int?
+    let onSave: ([String], Bool, Bool) -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var mode = Mode.names
+    @State private var namesText = ""
+    @State private var placeholderCount = 1
+    @State private var saveToRegistry: Bool
+    @State private var selectForSeats = false
+    @State private var showSaveError = false
+    @State private var isClosing = false
+
+    /// 設定先に応じて初期値を決める。初期配置では今回のみを基本とし、名簿は常に永続化する。
+    init(registry: PlayerRegistry, availableSeats: Int? = nil,
+         onSave: @escaping ([String], Bool, Bool) -> Bool) {
+        self.registry = registry
+        self.availableSeats = availableSeats
+        self.onSave = onSave
+        _saveToRegistry = State(initialValue: availableSeats == nil)
+    }
+
+    /// 入力変更に追従して全件の検証とプレビューをやり直す。確定までは名簿を変更しない。
+    private var preview: ParticipantBatchPreview {
+        switch mode {
+        case .names: return registry.previewPastedNames(namesText)
+        case .placeholders: return registry.previewPlaceholderNames(count: placeholderCount)
+        }
+    }
+
+    /// 選択済み席を保護するため、自動配置を選んだ時のみ空席数を検証する。
+    private var exceedsAvailableSeats: Bool {
+        selectForSeats && preview.names.count > (availableSeats ?? 0)
+    }
+
+    /// 名前の入力方法、追加予定名と件数、保存先を確認してから一括確定できる画面。
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("追加方法", selection: $mode) {
+                        ForEach(Mode.allCases, id: \.self) { option in
+                            Text(option.rawValue).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("batch.mode")
+                    if mode == .names {
+                        TextEditor(text: $namesText)
+                            .frame(minHeight: 104)
+                            .accessibilityLabel("複数名を入力")
+                            .accessibilityIdentifier("batch.namesInput")
+                    } else {
+                        Stepper("\(placeholderCount)人", value: $placeholderCount, in: 1...16)
+                            .accessibilityIdentifier("batch.count")
+                    }
+                    if let seats = availableSeats, seats > 0 {
+                        Button("空席\(seats)人分の仮名を生成") {
+                            mode = .placeholders
+                            placeholderCount = seats
+                            selectForSeats = true
+                        }
+                        .accessibilityIdentifier("batch.fillSeats")
+                    }
+                } footer: {
+                    Text(mode == .names ? "1行に1人、まとめて貼り付けることもできます。" : "すでに登録済みの仮名は飛ばして生成します。")
+                }
+
+                if availableSeats != nil {
+                    Section {
+                        Toggle("名簿に保存", isOn: $saveToRegistry)
+                            .accessibilityIdentifier("batch.persist")
+                        Toggle("空席に順番に配置", isOn: $selectForSeats)
+                            .accessibilityIdentifier("batch.autoSelect")
+                    } footer: {
+                        Text(saveToRegistry ? "追加した名前は次の対戦でも使えます。" : "追加した名前は今回の対戦だけで使います。")
+                    }
+                }
+
+                Section("追加予定：\(preview.names.count)人") {
+                    ForEach(Array(preview.names.enumerated()), id: \.offset) { entry in
+                        Text(entry.element)
+                    }
+                    ForEach(preview.errors, id: \.self) { error in
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundColor(.red)
+                    }
+                    if exceedsAvailableSeats {
+                        Text("空席数を超えています。人数を減らすか、自動配置を解除してください。")
+                            .font(.footnote)
+                            .foregroundColor(.red)
+                    }
+                    if showSaveError {
+                        Text("登録できませんでした。入力内容を確認してください。")
+                            .font(.footnote)
+                            .foregroundColor(.red)
+                    }
+                }
+            }
+            .navigationTitle("参加者の一括追加")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("キャンセル") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("追加", action: save)
+                        .disabled(!preview.canSave || exceedsAvailableSeats || isClosing)
+                        .accessibilityIdentifier("batch.save")
+                }
+            }
+        }
+    }
+
+    /// 全件を一回だけ確定させる。失敗時は入力を残し、成功時にだけ画面を閉じる。
+    private func save() {
+        guard !isClosing, preview.canSave, !exceedsAvailableSeats else { return }
+        if onSave(preview.names, saveToRegistry, selectForSeats) {
+            isClosing = true
+            dismiss()
+        } else {
+            showSaveError = true
         }
     }
 }

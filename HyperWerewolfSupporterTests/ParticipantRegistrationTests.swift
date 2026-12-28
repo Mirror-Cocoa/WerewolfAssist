@@ -4,6 +4,32 @@ import Combine
 @testable import HyperWerewolfSupporter
 
 final class ParticipantRegistrationTests: XCTestCase {
+    /// 名簿の一括確定は成功時だけ一度の通知と永続化を行い、失敗時やプレビュー時には保存しない。
+    func testBulkRegistrationPreviewFailureAndPersistence() async throws {
+        try await MainActor.run {
+            try TestFixtures.withDefaults { defaults in
+                let registry = try TestFixtures.registry(names: ["自分", "仮1"])
+                XCTAssertTrue(registry.save(to: defaults))
+                let model = ParticipantRegistrationViewModel(defaults: defaults)
+                var publications = 0
+                let subscription = model.$registry.sink { _ in publications += 1 }
+                defer { subscription.cancel() }
+                let previousData = defaults.data(forKey: PlayerRegistry.storageKey)
+                let preview = model.registry.previewPlaceholderNames(count: 2)
+                XCTAssertEqual(preview.names, ["仮2", "仮3"])
+                XCTAssertFalse(model.addParticipants(names: ["OK", "自分"]))
+                XCTAssertEqual(defaults.data(forKey: PlayerRegistry.storageKey), previousData)
+                XCTAssertEqual(publications, 1)
+                XCTAssertTrue(model.addParticipants(names: preview.names))
+                XCTAssertEqual(publications, 2)
+                XCTAssertEqual(model.registry.players.map(\.name), ["自分", "仮1", "仮2", "仮3"])
+                let reopened = ParticipantRegistrationViewModel(defaults: defaults)
+                XCTAssertEqual(reopened.registry.players.map(\.id), model.registry.players.map(\.id))
+                XCTAssertEqual(reopened.registry.youPlayerId, registry.youPlayerId)
+            }
+        }
+    }
+
     func testLegacyRegistrationAndEditingMode() async throws {
         try await MainActor.run {
             try TestFixtures.withDefaults { defaults in
@@ -113,3 +139,4 @@ final class ParticipantRegistrationTests: XCTestCase {
         }
     }
 }
+

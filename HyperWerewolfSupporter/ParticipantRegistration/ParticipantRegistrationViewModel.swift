@@ -74,6 +74,14 @@ final class ParticipantRegistrationViewModel: ObservableObject {
         return true
     }
 
+    /// 全件の検証と永続化を一度だけ実施し、成功した名簿だけを画面へ公開する。
+    @discardableResult
+    func addParticipants(names: [String]) -> Bool {
+        var updated = registry
+        guard updated.addNames(names) else { return false }
+        return commit(updated)
+    }
+
     @discardableResult
     func remove(ids: [UUID]) -> Bool {
         guard !ids.isEmpty, ids.allSatisfy({ registry.player(id: $0) != nil }) else { return false }
@@ -97,3 +105,4 @@ final class ParticipantRegistrationViewModel: ObservableObject {
         return true
     }
 }
+
