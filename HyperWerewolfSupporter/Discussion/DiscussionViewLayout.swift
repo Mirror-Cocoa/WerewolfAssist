@@ -172,6 +172,13 @@ struct DiscussionResultTableMetrics: Equatable {
         return min(offset, max(0, CGFloat(nextIndex - index - 1) * rowHeight))
     }
 
+    /// 固定レイヤーの実際のY位置（日付直下を0とする）。
+    /// スクロールのバウンス時も自然な移動量を使い、見出し同士は重ねない。
+    func roleHeaderY(index: Int, nextIndex: Int?, originY: CGFloat) -> CGFloat {
+        CGFloat(index) * rowHeight + originY
+            + stickyHeaderOffset(index: index, nextIndex: nextIndex, scrollY: -originY)
+    }
+
     /// 小さな画面・回転途中では固定見出しが全領域を占有しないよう制限する。
     func frozenSize(in available: CGSize) -> CGSize {
         CGSize(width: min(titleWidth, max(0, available.width * 0.45)),

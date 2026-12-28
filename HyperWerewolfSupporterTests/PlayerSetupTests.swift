@@ -168,8 +168,9 @@ final class PlayerSetupTests: XCTestCase {
         let expected = ["UI Alice", "UI Bob", "UI Carol", "UI Dave"]
         for fixture in UITestFixture.allCases {
             let registry = fixture.makeRegistry()
-            XCTAssertEqual(registry.players.map(\.name), fixture == .empty ? [] : expected)
-            if fixture == .markedRoster || fixture == .readySetup {
+            let names = fixture == .resultTable ? (1...12).map { "参加者\($0)" } : expected
+            XCTAssertEqual(registry.players.map(\.name), fixture == .empty ? [] : names)
+            if fixture == .markedRoster || fixture == .readySetup || fixture == .resultTable {
                 XCTAssertEqual(registry.youPlayerId, registry.players.first?.id)
             } else {
                 XCTAssertNil(registry.youPlayerId)
@@ -188,10 +189,15 @@ final class PlayerSetupTests: XCTestCase {
                     let initial = model.state.selectedPlayerIDs
                     fixture.prepareSetup(model)
                     XCTAssertFalse(model.state.hasStarted)
-                    if fixture == .readySetup {
-                        XCTAssertEqual(model.state.seatCount, 4)
+                    if fixture == .readySetup || fixture == .resultTable {
+                        XCTAssertEqual(model.state.seatCount, fixture == .resultTable ? 12 : 4)
                         XCTAssertEqual(model.state.selectedPlayerIDs, registry.players.map(\.id))
                         XCTAssertTrue(model.state.canStart)
+                        let session = try XCTUnwrap(model.startSession())
+                        fixture.prepareResults(session)
+                        XCTAssertEqual(session.latestDay, fixture == .resultTable ? 7 : 1)
+                        XCTAssertEqual(session.claimants(for: .fortune).count, fixture == .resultTable ? 8 : 0)
+                        XCTAssertEqual(session.claimants(for: .spirit).count, fixture == .resultTable ? 8 : 0)
                     } else {
                         XCTAssertNil(model.state.seatCount)
                         XCTAssertEqual(model.state.selectedPlayerIDs, initial)

@@ -7,7 +7,7 @@ final class GameFlowUITests: XCTestCase {
 
     /// アプリの Debug 起動引数と対応する、各テストの初期状態。
     private enum Fixture: String {
-        case empty, roster, markedRoster, readySetup
+        case empty, roster, markedRoster, readySetup, resultTable
     }
 
     private let names = ["UI Alice", "UI Bob", "UI Carol", "UI Dave"]
@@ -149,6 +149,85 @@ final class GameFlowUITests: XCTestCase {
         tap(app.buttons["setup.next"])
         assertHittable(app.buttons["discussion.end"])
         waitForValue(savedZoom, of: help)
+    }
+
+    /// 2方向に実際にスクロールし、固定セルと移動するセルを別々に検証する。
+    @MainActor
+    func testResultTableFrozenHeaders() throws {
+        let app = try launchIsolatedApp(fixture: .resultTable)
+        tap(app.buttons["title.startGame"])
+        tap(app.buttons["setup.next"])
+        assertHittable(app.buttons["discussion.end"])
+
+        let prefix = "discussion.results"
+        let results = app.scrollViews[prefix]
+        XCTAssertTrue(results.waitForExistence(timeout: uiWaitTimeout))
+        let help = app.buttons[prefix + ".help"]
+        let day = app.descendants(matching: .any).matching(identifier: prefix + ".day.3").firstMatch
+        let fortune = app.descendants(matching: .any).matching(identifier: prefix + ".role.占").firstMatch
+        let spirit = app.descendants(matching: .any).matching(identifier: prefix + ".role.霊").firstMatch
+        let title = app.descendants(matching: .any).matching(identifier: prefix + ".title.1").firstMatch
+        for element in [help, day, fortune, title] {
+            XCTAssertTrue(element.waitForExistence(timeout: uiWaitTimeout))
+        }
+        let helpFrame = help.frame
+        let dateFrame = day.frame
+        let fortuneFrame = fortune.frame
+        let titleFrame = title.frame
+        XCTAssertFalse(dateFrame.isEmpty)
+        XCTAssertFalse(titleFrame.isEmpty)
+        XCTAssertFalse(fortuneFrame.isEmpty)
+
+        // 3日目の日付が横に移動し、左端の役職・判定者と左上のヘルプは位置を維持する。
+        let start = results.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.70))
+        let end = results.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.70))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.25)
+        let movedX = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            day.exists && day.frame.minX < dateFrame.minX - 5
+        }, object: day)
+        assertWaitCompleted(movedX, message: "日付も結果と一緒に横スクロールすること")
+        assertSameFrame(help.frame, helpFrame)
+        assertSameFrame(fortune.frame, fortuneFrame)
+        assertSameFrame(title.frame, titleFrame)
+        let scrolledDateFrame = day.frame
+        saveScreenshot(in: app, name: "結果表・横スクロール左列固定")
+
+        // 小さな縦ドラッグで占いの判定者だけが移動する。日付行と占いヘッダーは固定。
+        let verticalStart = results.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.85))
+        let verticalEnd = verticalStart.withOffset(CGVector(dx: 0, dy: -35))
+        verticalStart.press(forDuration: 0.05, thenDragTo: verticalEnd, withVelocity: .slow, thenHoldForDuration: 0.25)
+        let movedY = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !title.exists || title.frame.minY < titleFrame.minY - 5
+        }, object: results)
+        assertWaitCompleted(movedY, message: "判定者行が縦スクロールすること")
+        assertSameFrame(day.frame, scrolledDateFrame)
+        assertSameFrame(fortune.frame, fortuneFrame)
+        assertSameFrame(help.frame, helpFrame)
+        saveScreenshot(in: app, name: "結果表・占い固定")
+
+        // 霊能の行までスクロールして、占いから霊能に固定行が切り替わること。
+        for _ in 0..<10 {
+            if spirit.exists && abs(spirit.frame.minY - fortuneFrame.minY) <= 2 { break }
+            results.swipeUp(velocity: .slow)
+        }
+        let switched = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            spirit.exists && abs(spirit.frame.minY - fortuneFrame.minY) <= 2
+        }, object: results)
+        assertWaitCompleted(switched, message: "霊能見出しが日付直下に固定されること")
+        assertSameFrame(day.frame, scrolledDateFrame)
+        assertSameFrame(help.frame, helpFrame)
+        saveScreenshot(in: app, name: "結果表・霊能固定")
+
+        // 逆方向でも占いへ戻り、固定が解除されたままにならない。
+        for _ in 0..<10 {
+            if fortune.exists && abs(fortune.frame.minY - fortuneFrame.minY) <= 2 { break }
+            results.swipeDown(velocity: .slow)
+        }
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            fortune.exists && abs(fortune.frame.minY - fortuneFrame.minY) <= 2
+        }, object: results)
+        assertWaitCompleted(restored, message: "逆スクロールで占い見出しに戻ること")
+        assertSameFrame(day.frame, scrolledDateFrame)
     }
 
     /// 名簿登録やレイアウト確認の成否から独立して、長押し・ドラッグ・撤回・再CO・誤登録削除を検証する。
