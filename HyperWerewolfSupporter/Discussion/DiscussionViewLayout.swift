@@ -190,15 +190,18 @@ struct DiscussionGridRow: Identifiable, Equatable {
 struct DiscussionGridProjection: Equatable {
     let rows: [DiscussionGridRow]
 
-    /// 行IDと由来を維持し、固定行番号や行数に依存しない表へ変換する。
+    /// 行IDと由来を維持し、見出し・記録が示す最新日までの列を生成する。
+    /// 少なくとも1日分を確保し、固定行番号・固定日数には依存しない。
     init(rows: [DiscussionResultRow]) {
+        let lastColumn = rows.compactMap { $0.values.keys.max() }.max() ?? 0
+        let lastDay = max(1, (lastColumn + 1) / 2)
         self.rows = rows.map { row in
             /// 同じ行内の値を取得し、未入力の場合は既定の文字を返す。
             func cell(_ column: Int, _ span: Int = 1, _ fallback: String = "") -> DiscussionGridCell {
                 DiscussionGridCell(column: column, span: span, text: row.values[column] ?? fallback)
             }
             var result = [cell(0, 1, row.title)]
-            for day in 1...GameSession.maxDay {
+            for day in 1...lastDay {
                 let column = day * 2 - 1
                 switch row.id {
                 case .days:
