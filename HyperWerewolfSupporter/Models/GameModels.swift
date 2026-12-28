@@ -246,7 +246,6 @@ struct PlayerRegistry: Codable {
 
 // 1対戦につき1インスタンス。画面間で参照を共有し、名簿とは独立させる。
 final class GameSession {
-    static let maxDay = 15
     private(set) var state: GameState
     private(set) var latestDay = 1
 
@@ -357,10 +356,10 @@ final class GameSession {
         return true
     }
 
-    // 吊りと翌朝の死亡者をまとめて確定。キャンセル時は何も変えない。
+    /// 吊りと翌朝の死亡者をまとめて確定する。固定日数上限ではなく、生存者と現在日で進行可否を判断する。
     @discardableResult
     func advanceDay(hanged: UUID, killed: [UUID]) -> Bool {
-        guard latestDay < GameSession.maxDay, state.currentDay == latestDay,
+        guard state.currentDay == latestDay,
               player(id: hanged)?.isAlive == true,
               killed.count <= 2, Set(killed).count == killed.count,
               !killed.contains(hanged),

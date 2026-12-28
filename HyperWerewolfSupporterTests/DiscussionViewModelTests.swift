@@ -91,14 +91,17 @@ final class DiscussionViewModelTests: XCTestCase {
             model.requestDay(1)
             XCTAssertEqual(model.currentDay, 1)
             XCTAssertEqual(model.presentation.seats.first(where: { $0.id == ids[3] })?.deathCause, .hang)
+            let pastGrid = DiscussionGridProjection(rows: model.presentation.resultRows, latestDay: model.presentation.latestDay)
+            XCTAssertEqual(pastGrid.dayCount, 3, "過去日を選択しても最新日までの列を維持する")
             model.requestDay(2)
             model.requestDay(3)
             XCTAssertEqual(model.currentDay, 3)
             XCTAssertNil(model.dayPicker)
-            let grid = DiscussionGridProjection(rows: model.presentation.resultRows)
+            let grid = DiscussionGridProjection(rows: model.presentation.resultRows, latestDay: model.presentation.latestDay)
             XCTAssertEqual(grid.rows.map { $0.id }, [.days, .roleHeader(.fortune),
                 .claimant(.fortune, ids[0]), .roleHeader(.spirit), .claimant(.spirit, ids[1]), .hang, .killed])
-            XCTAssertTrue(grid.rows.allSatisfy { $0.cells.reduce(0) { $0 + $1.span } == 31 })
+            XCTAssertEqual(grid.dayCount, 3)
+            XCTAssertTrue(grid.rows.allSatisfy { $0.cells.reduce(0) { $0 + $1.span } == 7 })
             /// 行の意味と列からセルを参照し、CO人数に依存しない確認を行う。
             func cell(_ row: DiscussionResultRowID, _ column: Int) throws -> DiscussionGridCell {
                 let cells = try XCTUnwrap(grid.rows.first { $0.id == row }?.cells)
@@ -139,10 +142,11 @@ final class DiscussionViewModelTests: XCTestCase {
             XCTAssertTrue(model.presentation.seats.first { $0.id == b }?.resultSummary.contains("(撤)") == true)
             model.selectRole(.spirit)
             for id in ids { XCTAssertEqual(model.tapSeat(id), .updated) }
-            let grid = DiscussionGridProjection(rows: model.presentation.resultRows)
+            let grid = DiscussionGridProjection(rows: model.presentation.resultRows, latestDay: model.presentation.latestDay)
             XCTAssertEqual(grid.rows.count, 37) // 5固定種別行 + 16占い + 16霊能
             XCTAssertEqual(Set(grid.rows.map { $0.id }).count, 37)
-            XCTAssertTrue(grid.rows.allSatisfy { $0.cells.reduce(0) { $0 + $1.span } == 31 })
+            XCTAssertEqual(grid.dayCount, 1)
+            XCTAssertTrue(grid.rows.allSatisfy { $0.cells.reduce(0) { $0 + $1.span } == 3 })
             XCTAssertEqual(grid.rows.suffix(2).map { $0.id }, [.hang, .killed])
             XCTAssertTrue(model.reactivateCO(playerID: a, role: .fortune))
             XCTAssertEqual(model.presentation.resultRows.first { $0.id == rowID }?.status, "再CO")

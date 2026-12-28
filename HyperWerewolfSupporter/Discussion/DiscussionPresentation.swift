@@ -33,12 +33,15 @@ struct DiscussionResultRow: Identifiable, Equatable {
 struct DiscussionPresentation {
     let seats: [DiscussionSeatPresentation]
     let resultRows: [DiscussionResultRow]
+    /// 最新日までを表示し、過去日の閲覧でも既存の列を隠さない。
+    let latestDay: Int
 
     /// ゲーム状態から盤面と結果表を再生成する。UIや固定行番号を正本にしない。
     init(session: GameSession) {
         let names = PlayerNameDisplay.discussionNames(session.state.players)
         seats = Self.makeSeats(session, names: names)
         resultRows = Self.makeResultRows(session, names: names)
+        latestDay = session.latestDay
     }
 
     /// 占い結果を座席の短い記号または結果表の文字に変換する。

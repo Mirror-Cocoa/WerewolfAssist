@@ -432,8 +432,8 @@ private struct DiscussionResultScrollOriginKey: PreferenceKey {
     }
 }
 
-/// 見出しを実際のスクロール領域から分けて固定する。
-/// 右下の二方向スクロールだけが正本となり、日付列・判定者列は同じオフセットに追従する。
+/// 日付・判定者・結果を1つの二方向ScrollViewに配置する。
+/// 日付は横方向、判定者は縦方向に結果と自然に移動し、直交方向だけ位置を補正して固定する。
 struct DiscussionResultTableView<Corner: View>: View {
     let grid: DiscussionGridProjection
     let selectedDay: Int
@@ -443,8 +443,7 @@ struct DiscussionResultTableView<Corner: View>: View {
     @State private var scrollOrigin = CGPoint.zero
     @Namespace private var scrollSpace
 
-    /// 左上セルは操作メニューなどを受け取り、履歴のスクロールとは独立して表示する。
-    /// 識別子は通常表と全画面表で分離し、読み上げ・テストから表示中の表を指定できるようにする。
+    /// 左上セルのメニューを保持し、通常表と全画面表の操作対象を識別子で分離する。
     init(grid: DiscussionGridProjection, selectedDay: Int, metrics: DiscussionResultTableMetrics,
          identifierPrefix: String, @ViewBuilder corner: () -> Corner) {
         self.grid = grid
@@ -454,95 +453,75 @@ struct DiscussionResultTableView<Corner: View>: View {
         self.corner = corner()
     }
 
-    /// 日付ヘッダーと結果行を分けて、同じ行を重複描画しない。
+    /// 日付以外の行を独立した結果行として描画する。
     private var dateRow: DiscussionGridRow? { grid.rows.first { $0.id == .days } }
     private var resultRows: [DiscussionGridRow] { grid.rows.filter { $0.id != .days } }
 
-    /// 1回のスクロール操作で横・縦が同時に動き、日付と判定者の対応を見失わない。
+    /// 見出しと結果を同じスクロールコンテンツに置くことで列の横位置を常に一致させる。
+    /// 見出しは逆方向のオフセットで固定し、前面に描画して背後のセルと重ならないようにする。
     var body: some View {
         GeometryReader { geometry in
             let fixed = metrics.frozenSize(in: geometry.size)
-            let contentWidth = max(0, geometry.size.width - fixed.width)
-            let contentHeight = max(0, geometry.size.height - fixed.height)
-            VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    corner
-                        .frame(width: fixed.width, height: fixed.height)
-                        .background(Color(red: 0.95, green: 0.95, blue: 0.98))
-                        .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.25), lineWidth: 0.5))
-                    dateHeader(width: contentWidth, height: fixed.height)
+            let width = max(geometry.size.width, fixed.width + metrics.cellWidth * CGFloat(grid.dayCount * 2))
+            ScrollView([.horizontal, .vertical]) {
+                // 最大16人の有限な行。日付ヘッダーを画面外でも保持して固定位置に描画する。
+                VStack(spacing: 0) {
+                    dateHeader(fixed: fixed, width: width)
+                        .offset(y: -scrollOrigin.y)
+                        .zIndex(1)
+                    ForEach(resultRows) { row in
+                        HStack(spacing: 0) {
+                            if let title = row.cells.first {
+                                resultCell(row, cell: title, width: fixed.width, height: metrics.rowHeight)
+                                    .offset(x: -scrollOrigin.x)
+                                    .zIndex(1)
+                            }
+                            ForEach(row.cells.filter { $0.column > 0 }) { cell in
+                                resultCell(row, cell: cell, width: metrics.cellWidth * CGFloat(cell.span),
+                                           height: metrics.rowHeight)
+                            }
+                        }
+                        .frame(width: width, alignment: .leading)
+                    }
                 }
-                HStack(spacing: 0) {
-                    titleColumn(width: fixed.width, height: contentHeight)
-                    scrollingResults(width: contentWidth, height: contentHeight)
-                        .frame(width: contentWidth, height: contentHeight)
-                }
+                // 初日など内容が狭いときも左上を起点にし、追従位置の基準を変えない。
+                .frame(minWidth: geometry.size.width, minHeight: geometry.size.height, alignment: .topLeading)
+                .background(GeometryReader { content in
+                    Color.clear.preference(key: DiscussionResultScrollOriginKey.self,
+                                           value: content.frame(in: .named(scrollSpace)).origin)
+                })
             }
+            .coordinateSpace(name: scrollSpace)
+            .accessibilityLabel("議論の結果表")
+            .accessibilityIdentifier(identifierPrefix)
+        }
+        .onPreferenceChange(DiscussionResultScrollOriginKey.self) { origin in
+            scrollOrigin = origin
         }
         .background(Color.white)
         .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.35), lineWidth: 0.5)
             .allowsHitTesting(false))
     }
 
-    /// 日付ヘッダーは横方向にだけ結果欄の座標へ追従し、縦スクロールでは動かさない。
-    private func dateHeader(width: CGFloat, height: CGFloat) -> some View {
+    /// 日付セルは結果と同じ列幅で描画する。左上メニューのみ横方向も固定する。
+    private func dateHeader(fixed: CGSize, width: CGFloat) -> some View {
         HStack(spacing: 0) {
+            corner
+                .frame(width: fixed.width, height: fixed.height)
+                .background(Color(red: 0.95, green: 0.95, blue: 0.98))
+                .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.25), lineWidth: 0.5))
+                .offset(x: -scrollOrigin.x)
+                .zIndex(1)
             if let row = dateRow {
                 ForEach(row.cells.filter { $0.column > 0 }) { cell in
                     resultCell(row, cell: cell, width: metrics.cellWidth * CGFloat(cell.span),
-                               height: height)
+                               height: fixed.height)
+                        .accessibilityIdentifier(identifierPrefix + ".day.\((cell.column + 1) / 2)")
                 }
             }
         }
-        .fixedSize(horizontal: true, vertical: false)
-        .offset(x: scrollOrigin.x)
-        .frame(width: width, height: height, alignment: .leading)
-        .clipped()
-        .accessibilityIdentifier(identifierPrefix + ".days")
-    }
-
-    /// 判定者の固定列は縦方向にだけ結果欄へ追従し、横スクロールでは動かさない。
-    private func titleColumn(width: CGFloat, height: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            ForEach(resultRows) { row in
-                if let cell = row.cells.first {
-                    resultCell(row, cell: cell, width: width, height: metrics.rowHeight)
-                }
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .offset(y: scrollOrigin.y)
-        .frame(width: width, height: height, alignment: .top)
-        .clipped()
-        .accessibilityIdentifier(identifierPrefix + ".claimants")
-    }
-
-    /// セルを共通の行高・列幅で描画し、固定見出しと同じ座標系に合わせる。
-    private func scrollingResults(width: CGFloat, height: CGFloat) -> some View {
-        ScrollView([.horizontal, .vertical]) {
-            LazyVStack(spacing: 0) {
-                ForEach(resultRows) { row in
-                    HStack(spacing: 0) {
-                        ForEach(row.cells.filter { $0.column > 0 }) { cell in
-                            resultCell(row, cell: cell, width: metrics.cellWidth * CGFloat(cell.span),
-                                       height: metrics.rowHeight)
-                        }
-                    }
-                }
-            }
-            // 日数が少なくコンテンツが狭い場合も、上/左端から描画して固定見出しと揃える。
-            .frame(minWidth: width, minHeight: height, alignment: .topLeading)
-            .background(GeometryReader { geometry in
-                Color.clear.preference(key: DiscussionResultScrollOriginKey.self,
-                                       value: geometry.frame(in: .named(scrollSpace)).origin)
-            })
-        }
-        .coordinateSpace(name: scrollSpace)
-        .onPreferenceChange(DiscussionResultScrollOriginKey.self) { origin in
-            scrollOrigin = origin
-        }
-        .accessibilityLabel("議論の結果表")
-        .accessibilityIdentifier(identifierPrefix)
+        .frame(width: width, height: fixed.height, alignment: .leading)
+        .background(Color.white)
     }
 
     /// 日付・役職名・結果・撤回状態を文字でも識別できるようにし、役職色は視覚補助として利用する。
@@ -553,13 +532,13 @@ struct DiscussionResultTableView<Corner: View>: View {
         return VStack(spacing: 1) {
             Text(cell.text)
                 .font(.system(size: metrics.fontSize, weight: header ? .semibold : .regular))
-                .lineLimit(1)
+                .lineLimit(cell.column == 0 && row.status == nil ? 2 : 1)
                 .minimumScaleFactor(0.5)
             if cell.column == 0, let status = row.status {
                 Text(status)
                     .font(.system(size: metrics.statusFontSize))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.5)
             }
         }
         .foregroundColor(row.isWithdrawn ? Color(white: 0.25) : .black)
