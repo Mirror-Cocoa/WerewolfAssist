@@ -3,6 +3,57 @@ import Foundation
 @testable import HyperWerewolfSupporter
 
 final class PlayerRegistryTests: XCTestCase {
+    /// 貼り付けた入力の空行・空白・CRLFを処理し、行番号つきの衝突を検出する。
+    func testBatchPreviewTrimsAndReportsConflictingRows() throws {
+        let registry = try TestFixtures.registry(names: ["A", "B"])
+        let preview = registry.previewPastedNames(" C \r\n\r\nD\n A \n C ")
+        XCTAssertEqual(preview.names, ["C", "D", "A", "C"])
+        XCTAssertFalse(preview.canSave)
+        XCTAssertEqual(preview.errors, [
+            "1行目：C が入力内で重複しています。",
+            "4行目：A は登録済みです。",
+            "5行目：C が入力内で重複しています。"
+        ])
+        XCTAssertTrue(registry.previewPastedNames(" C \n \n D ").canSave)
+        XCTAssertFalse(registry.previewPastedNames("  \n ").canSave)
+    }
+
+    /// 一括追加が原子的に処理され、成功時のみ新しいUUIDと名前が登録されることを検証する。
+    func testBatchAdditionIsAtomicAndKeepsIdentity() throws {
+        var registry = try TestFixtures.registry(names: ["A", "B"])
+        let originalIDs = registry.players.map(\.id)
+        let yourself = registry.youPlayerId
+        XCTAssertFalse(registry.addNames([]))
+        XCTAssertFalse(registry.addNames(["C", " "]))
+        XCTAssertFalse(registry.addNames(["C", " A"]))
+        XCTAssertFalse(registry.addNames(["C", " C "]))
+        XCTAssertEqual(registry.players.map(\.id), originalIDs)
+        XCTAssertTrue(registry.addNames([" C ", "D"]))
+        XCTAssertEqual(registry.players.map(\.name), ["A", "B", "C", "D"])
+        XCTAssertEqual(Array(registry.players.prefix(2).map(\.id)), originalIDs)
+        XCTAssertEqual(Set(registry.players.map(\.id)).count, 4)
+        XCTAssertEqual(registry.youPlayerId, yourself)
+    }
+
+    /// 最大生成数の制約、既存仮名の衝突回避、複数回の生成と名簿の人数上限が独立することを確認する。
+    func testPlaceholderGenerationSkipsRegisteredNames() throws {
+        var registry = try TestFixtures.registry(names: ["自分", "仮1", "仮3"])
+        XCTAssertFalse(registry.previewPlaceholderNames(count: 0).canSave)
+        XCTAssertFalse(registry.previewPlaceholderNames(count: 17).canSave)
+        let first = registry.previewPlaceholderNames(count: 2)
+        XCTAssertEqual(first.names, ["仮2", "仮4"])
+        XCTAssertEqual(registry.players.count, 3)
+        XCTAssertTrue(registry.addNames(first.names))
+        let next = registry.previewPlaceholderNames(count: 16)
+        XCTAssertEqual(next.names, (5...20).map { "仮\($0)" })
+        XCTAssertTrue(next.canSave)
+        XCTAssertTrue(registry.addNames(next.names))
+        XCTAssertEqual(registry.players.count, 21)
+        let id = try XCTUnwrap(registry.players.last).id
+        XCTAssertTrue(registry.rename(id: id, name: "正式名"))
+        XCTAssertEqual(registry.player(id: id)?.name, "正式名")
+    }
+
     func testNameValidationAndStableIdentity() throws {
         var registry = try TestFixtures.registry(names: ["A", "B"])
         let first = try XCTUnwrap(registry.players.first).id
@@ -113,3 +164,4 @@ final class PlayerRegistryTests: XCTestCase {
         XCTAssertEqual(PlayerNameDisplay.compact("👨‍👩‍👧‍👦あいうえ"), "👨‍👩‍👧‍👦あい…")
     }
 }
+

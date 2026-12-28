@@ -9,6 +9,8 @@ struct PlayerSetupState {
 
     var registry: PlayerRegistry
     var seatCount: Int? = nil
+    // 今回の対戦だけの候補は、画面・対戦からは参照できるが永続名簿に保存しない。
+    var temporaryPlayerIDs: Set<UUID> = []
     // 選択順が座席順。本人は必ず0番目。
     var selectedPlayerIDs: [UUID]
     var hasStarted = false
@@ -86,13 +88,33 @@ final class PlayerSetupViewModel: ObservableObject {
         return true
     }
 
+    /// 既存の一人追加は、名簿保存かつ未選択という現在の動作を維持する。
     @discardableResult
     func addParticipant(name: String) -> Bool {
-        guard state.canAddParticipant else { return false }
+        addParticipants(names: [name], saveToRegistry: true, selectForSeats: false)
+    }
+
+    /// 初期配置に新しい候補を追加する。選択への反映は任意とし、自動配置時に空席を超えたら全件拒否する。
+    /// 対戦限定の参加者を永続名簿から除外して保存するため、後から通常登録しても限定候補が混入しない。
+    @discardableResult
+    func addParticipants(names: [String], saveToRegistry: Bool, selectForSeats: Bool) -> Bool {
+        guard state.canAddParticipant, let count = state.seatCount else { return false }
+        if selectForSeats && names.count > count - state.selectedPlayerIDs.count { return false }
+
         var updated = state
-        // 空欄・重複の検証と名簿の保存は既存の PlayerRegistry に任せる。
-        guard updated.registry.add(name: name), updated.registry.save(to: defaults) else { return false }
-        // 従来どおり、新規登録した参加者は選択されていない状態で一覧に追加する。
+        let previousCount = updated.registry.players.count
+        guard updated.registry.addNames(names) else { return false }
+        let addedIDs = updated.registry.players.dropFirst(previousCount).map(\.id)
+        if saveToRegistry {
+            let durable = PlayerRegistry(
+                players: updated.registry.players.filter { !updated.temporaryPlayerIDs.contains($0.id) },
+                youPlayerId: updated.registry.youPlayerId
+            )
+            guard durable.save(to: defaults) else { return false }
+        } else {
+            updated.temporaryPlayerIDs.formUnion(addedIDs)
+        }
+        if selectForSeats { updated.selectedPlayerIDs.append(contentsOf: addedIDs) }
         state = updated
         return true
     }
@@ -109,3 +131,4 @@ final class PlayerSetupViewModel: ObservableObject {
         return session
     }
 }
+
