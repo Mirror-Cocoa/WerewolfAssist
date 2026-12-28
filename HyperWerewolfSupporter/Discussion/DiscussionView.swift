@@ -26,8 +26,9 @@ struct DiscussionView: View {
                                       onSelect: { viewModel.selectRole($0) })
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .allowsHitTesting(coEditorID == nil)
-            .accessibilityHidden(coEditorID != nil)
+            // 全画面の結果表が表示中は背後の操作・読み上げを遮断する。
+            .allowsHitTesting(coEditorID == nil && !showsExpandedResults)
+            .accessibilityHidden(coEditorID != nil || showsExpandedResults)
             .overlayPreferenceValue(DiscussionBoardRegionKey.self) { region in
                 GeometryReader { geometry in
                     if let region {
@@ -168,6 +169,7 @@ struct DiscussionView: View {
             selectedDay: viewModel.currentDay,
             zoomPercent: $resultZoom,
             showsZoomControls: $showsResultZoomControls,
+            identifierPrefix: expanded ? "discussion.results.expanded" : "discussion.results",
             onExpand: expanded ? nil : { showsExpandedResults = true }
         )
     }

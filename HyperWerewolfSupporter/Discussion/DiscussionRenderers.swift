@@ -296,6 +296,8 @@ struct DiscussionResultPanel: View {
     let selectedDay: Int
     @Binding var zoomPercent: Int
     @Binding var showsZoomControls: Bool
+    /// 通常表・全画面表は同時に階層へ存在しうるため、各表示の操作対象を区別する。
+    let identifierPrefix: String
     let onExpand: (() -> Void)?
 
     /// 保存された不正な値も表示やボタンの有効判定には使用しない。
@@ -321,7 +323,8 @@ struct DiscussionResultPanel: View {
                 DiscussionResultTableView(
                     grid: grid,
                     selectedDay: selectedDay,
-                    metrics: DiscussionResultTableMetrics(zoomPercent: zoom)
+                    metrics: DiscussionResultTableMetrics(zoomPercent: zoom),
+                    identifierPrefix: identifierPrefix
                 ) {
                     resultsMenu
                 }
@@ -344,7 +347,7 @@ struct DiscussionResultPanel: View {
                 .foregroundColor(.black)
                 // 静的な表示は値属性ではなく、表示と同じ倍率を含む読み上げラベルで伝える。
                 .accessibilityLabel("結果表の倍率 \(zoom)パーセント")
-                .accessibilityIdentifier("discussion.results.zoom")
+                .accessibilityIdentifier(identifierPrefix + ".zoom")
             zoomButton("plus", label: "結果表を拡大", identifier: "zoomIn",
                        enabled: zoom < DiscussionResultDisplaySettings.zoomRange.upperBound) {
                 changeZoom(increasing: true)
@@ -371,7 +374,7 @@ struct DiscussionResultPanel: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .accessibilityLabel(label)
-        .accessibilityIdentifier("discussion.results." + identifier)
+        .accessibilityIdentifier(identifierPrefix + "." + identifier)
     }
 
     /// 標準倍率から一定間隔で増減する。通常・全画面の両方が同じ保存値を使う。
@@ -386,7 +389,7 @@ struct DiscussionResultPanel: View {
                 Button(action: onExpand) {
                     Label("結果表を全画面表示", systemImage: "arrow.up.left.and.arrow.down.right")
                 }
-                .accessibilityIdentifier("discussion.results.expand")
+                .accessibilityIdentifier(identifierPrefix + ".expand")
             }
             Button {
                 showsZoomControls.toggle()
@@ -394,7 +397,7 @@ struct DiscussionResultPanel: View {
                 Label(showsZoomControls ? "倍率操作欄を非表示" : "倍率操作欄を表示",
                       systemImage: showsZoomControls ? "eye.slash" : "eye")
             }
-            .accessibilityIdentifier("discussion.results.toggleZoomControls")
+            .accessibilityIdentifier(identifierPrefix + ".toggleZoomControls")
             Button { changeZoom(increasing: false) } label: {
                 Label("縮小（\(zoom)%）", systemImage: "minus")
             }
@@ -415,7 +418,7 @@ struct DiscussionResultPanel: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("結果表の表示設定")
-        .accessibilityIdentifier("discussion.results.menu")
+        .accessibilityIdentifier(identifierPrefix + ".menu")
     }
 }
 
@@ -435,16 +438,19 @@ struct DiscussionResultTableView<Corner: View>: View {
     let grid: DiscussionGridProjection
     let selectedDay: Int
     let metrics: DiscussionResultTableMetrics
+    let identifierPrefix: String
     let corner: Corner
     @State private var scrollOrigin = CGPoint.zero
     @Namespace private var scrollSpace
 
     /// 左上セルは操作メニューなどを受け取り、履歴のスクロールとは独立して表示する。
+    /// 識別子は通常表と全画面表で分離し、読み上げ・テストから表示中の表を指定できるようにする。
     init(grid: DiscussionGridProjection, selectedDay: Int, metrics: DiscussionResultTableMetrics,
-         @ViewBuilder corner: () -> Corner) {
+         identifierPrefix: String, @ViewBuilder corner: () -> Corner) {
         self.grid = grid
         self.selectedDay = selectedDay
         self.metrics = metrics
+        self.identifierPrefix = identifierPrefix
         self.corner = corner()
     }
 
@@ -492,7 +498,7 @@ struct DiscussionResultTableView<Corner: View>: View {
         .offset(x: scrollOrigin.x)
         .frame(width: width, height: height, alignment: .leading)
         .clipped()
-        .accessibilityIdentifier("discussion.results.days")
+        .accessibilityIdentifier(identifierPrefix + ".days")
     }
 
     /// 判定者の固定列は縦方向にだけ結果欄へ追従し、横スクロールでは動かさない。
@@ -508,7 +514,7 @@ struct DiscussionResultTableView<Corner: View>: View {
         .offset(y: scrollOrigin.y)
         .frame(width: width, height: height, alignment: .top)
         .clipped()
-        .accessibilityIdentifier("discussion.results.claimants")
+        .accessibilityIdentifier(identifierPrefix + ".claimants")
     }
 
     /// セルを共通の行高・列幅で描画し、固定見出しと同じ座標系に合わせる。
@@ -536,7 +542,7 @@ struct DiscussionResultTableView<Corner: View>: View {
             scrollOrigin = origin
         }
         .accessibilityLabel("議論の結果表")
-        .accessibilityIdentifier("discussion.results")
+        .accessibilityIdentifier(identifierPrefix)
     }
 
     /// 日付・役職名・結果・撤回状態を文字でも識別できるようにし、役職色は視覚補助として利用する。

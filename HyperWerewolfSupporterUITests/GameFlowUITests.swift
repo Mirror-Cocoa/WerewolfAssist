@@ -118,20 +118,26 @@ final class GameFlowUITests: XCTestCase {
 
         openResultMenuItem("結果表を全画面表示", identifier: "expand", in: app)
         assertHittable(app.buttons["discussion.results.closeExpanded"])
-        // 全画面表示の遷移を待ってから、倍率表示の固有識別子を取得する。
-        let zoom = app.descendants(matching: .any).matching(identifier: "discussion.results.zoom").firstMatch
-        let results = app.scrollViews["discussion.results"]
+        // 全画面の操作は背後の通常表と識別子を共有しない。
+        let prefix = "discussion.results.expanded"
+        let zoom = app.staticTexts[prefix + ".zoom"]
+        let results = app.scrollViews[prefix]
+        let backgroundZoom = app.buttons["discussion.results.zoomIn"]
+        let backgroundBlocked = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !backgroundZoom.exists || !backgroundZoom.isHittable
+        }, object: app)
+        assertWaitCompleted(backgroundBlocked, message: "全画面表示中は背後の倍率操作を行えないこと")
         waitForLabel("結果表の倍率 100パーセント", of: zoom)
-        tap(app.buttons["discussion.results.zoomIn"])
+        tap(app.buttons[prefix + ".zoomIn"])
         waitForLabel("結果表の倍率 110パーセント", of: zoom)
-        tap(app.buttons["discussion.results.zoomOut"])
+        tap(app.buttons[prefix + ".zoomOut"])
         waitForLabel("結果表の倍率 100パーセント", of: zoom)
-        tap(app.buttons["discussion.results.zoomIn"])
+        tap(app.buttons[prefix + ".zoomIn"])
         waitForLabel("結果表の倍率 110パーセント", of: zoom)
         XCTAssertTrue(results.waitForExistence(timeout: uiWaitTimeout))
         let shownHeight = results.frame.height
 
-        openResultMenuItem("倍率操作欄を非表示", identifier: "toggleZoomControls", in: app)
+        openResultMenuItem("倍率操作欄を非表示", identifier: "toggleZoomControls", prefix: prefix, in: app)
         let hidden = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             !zoom.exists && results.exists && results.frame.height > shownHeight + 1
         }, object: app)
@@ -150,9 +156,9 @@ final class GameFlowUITests: XCTestCase {
         openResultMenuItem("結果表を全画面表示", identifier: "expand", in: app)
         assertHittable(app.buttons["discussion.results.closeExpanded"])
         XCTAssertFalse(zoom.exists, "新しい対戦にも非表示設定が引き継がれること")
-        openResultMenuItem("倍率操作欄を表示", identifier: "toggleZoomControls", in: app)
+        openResultMenuItem("倍率操作欄を表示", identifier: "toggleZoomControls", prefix: prefix, in: app)
         waitForLabel("結果表の倍率 110パーセント", of: zoom)
-        tap(app.buttons["discussion.results.resetZoom"])
+        tap(app.buttons[prefix + ".resetZoom"])
         waitForLabel("結果表の倍率 100パーセント", of: zoom)
         tap(app.buttons["discussion.results.closeExpanded"])
         assertHittable(app.buttons["discussion.end"])
@@ -161,10 +167,11 @@ final class GameFlowUITests: XCTestCase {
     /// 小さい画面でも操作欄に依存せず、固定セルのメニューから必要な項目を選択できることを検証する。
     /// OSによりメニュー項目のAX種別/識別子が異なる場合は表示ラベルで指定する。
     @MainActor
-    private func openResultMenuItem(_ label: String, identifier: String, in app: XCUIApplication) {
-        tap(app.buttons["discussion.results.menu"])
+    private func openResultMenuItem(_ label: String, identifier: String,
+                                    prefix: String = "discussion.results", in app: XCUIApplication) {
+        tap(app.buttons[prefix + ".menu"])
         let item = app.descendants(matching: .any).matching(NSPredicate(
-            format: "identifier == %@ OR label == %@", "discussion.results." + identifier, label
+            format: "identifier == %@ OR label == %@", prefix + "." + identifier, label
         )).firstMatch
         tap(item)
     }
