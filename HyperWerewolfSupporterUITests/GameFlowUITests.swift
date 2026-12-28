@@ -182,8 +182,9 @@ final class GameFlowUITests: XCTestCase {
         XCTAssertFalse(fortuneFrame.isEmpty)
 
         // 3日目の日付が横に移動し、左端の役職・判定者と左上のヘルプは位置を維持する。
-        let start = results.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.70))
-        let end = results.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.70))
+        // 実際に描画された結果セルの中央からドラッグする。空白行や固定レイヤーから開始しない。
+        let start = bodyCell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = start.withOffset(CGVector(dx: -100, dy: 0))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.25)
         // 日付だけの変化では、そもそもドラッグが成立したか区別できない。
         // 実際の結果セルが移動してから、日付が同じ量動いたことを別に検証する。

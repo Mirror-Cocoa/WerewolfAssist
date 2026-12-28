@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum DiscussionRoleStyle {
     static let roles: [Role] = [.fortune, .spirit, .hunter, .sharer, .madman, .werewolf]
@@ -296,7 +297,7 @@ struct DiscussionResultPanel: View {
     let selectedDay: Int
     @Binding var zoomPercent: Int
     let identifierPrefix: String
-    @GestureState private var pinchScale: CGFloat = 1
+    @State private var pinchScale: CGFloat = 1
     @State private var showsHelp = false
 
     /// 保存された倍率設定を親画面と共有する。ヘルプやピンチの途中状態は表のみに保持する。
@@ -312,24 +313,23 @@ struct DiscussionResultPanel: View {
         DiscussionResultDisplaySettings.magnifiedZoom(zoomPercent, factor: pinchScale)
     }
 
-    /// 1本指の縦横スクロールを残し、2本指のピンチを同時認識する。
+    /// 1本指で縦横スクロールし、2本指でピンチを認識する。
     var body: some View {
         DiscussionResultTableView(
             grid: grid,
             selectedDay: selectedDay,
             metrics: DiscussionResultTableMetrics(zoomPercent: zoom),
-            identifierPrefix: identifierPrefix
+            identifierPrefix: identifierPrefix,
+            onPinchChanged: { pinchScale = $0 },
+            onPinchEnded: { scale, committed in
+                if committed {
+                    zoomPercent = DiscussionResultDisplaySettings.magnifiedZoom(zoomPercent, factor: scale)
+                }
+                pinchScale = 1
+            }
         ) {
             helpButton
         }
-        .contentShape(Rectangle())
-        .simultaneousGesture(
-            MagnificationGesture()
-                .updating($pinchScale) { scale, state, _ in state = scale }
-                .onEnded { scale in
-                    zoomPercent = DiscussionResultDisplaySettings.magnifiedZoom(zoomPercent, factor: scale)
-                }
-        )
         .onAppear {
             zoomPercent = DiscussionResultDisplaySettings.clampedZoom(zoomPercent)
         }
@@ -365,12 +365,142 @@ struct DiscussionResultPanel: View {
     }
 }
 
-/// スクロール内容の実測原点を、スクロール外に置く固定レイヤーへ伝える。
-private struct DiscussionResultScrollOriginKey: PreferenceKey {
-    static var defaultValue = CGPoint.zero
+/// スクロールのたびにSwiftUIの内容を再生成しないための描画条件。
+private struct DiscussionScrollContentRevision: Equatable {
+    let grid: DiscussionGridProjection
+    let day: Int
+    let metrics: DiscussionResultTableMetrics
+    let fixed: CGSize
+    let size: CGSize
+}
 
-    static func reduce(value: inout CGPoint, nextValue: () -> CGPoint) {
-        value = nextValue()
+@MainActor
+private final class DiscussionNativeScrollCoordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate {
+    var revision: DiscussionScrollContentRevision?
+    var onOrigin: (CGPoint) -> Void = { _ in }
+    var onPinchChanged: (CGFloat) -> Void = { _ in }
+    var onPinchEnded: (CGFloat, Bool) -> Void = { _, _ in }
+    private var latestOrigin = CGPoint.zero
+    private var publishedOrigin = CGPoint.zero
+    private var pending = false
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        publish(scrollView.contentOffset)
+    }
+
+    /// UIKitのレイアウト更新中にSwiftUIのStateを書き換えない。最新位置だけを次のメインループで渡す。
+    func publish(_ offset: CGPoint) {
+        latestOrigin = CGPoint(x: -offset.x, y: -offset.y)
+        guard !pending, latestOrigin != publishedOrigin else { return }
+        pending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pending = false
+            guard self.latestOrigin != self.publishedOrigin else { return }
+            self.publishedOrigin = self.latestOrigin
+            self.onOrigin(self.publishedOrigin)
+        }
+    }
+
+    @objc func handlePinch(_ gesture: UIPinchGestureRecognizer) {
+        switch gesture.state {
+        case .began, .changed: onPinchChanged(gesture.scale)
+        case .ended: onPinchEnded(gesture.scale, true)
+        case .cancelled, .failed: onPinchEnded(1, false)
+        default: break
+        }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        otherGestureRecognizer is UIPanGestureRecognizer
+    }
+}
+
+/// UIKitのネイティブなパンとピンチを使用する。SwiftUIのセルの描画はそのまま使い、
+/// UIScrollViewDelegateから実際のcontentOffsetを固定レイヤーに通知する。
+private struct DiscussionNativeScroll<Content: View>: UIViewControllerRepresentable {
+    let content: Content
+    let revision: DiscussionScrollContentRevision
+    let identifier: String
+    let onOrigin: (CGPoint) -> Void
+    let onPinchChanged: (CGFloat) -> Void
+    let onPinchEnded: (CGFloat, Bool) -> Void
+
+    func makeCoordinator() -> DiscussionNativeScrollCoordinator { DiscussionNativeScrollCoordinator() }
+
+    func makeUIViewController(context: Context) -> Host {
+        let host = Host(content: content, size: revision.size)
+        host.loadViewIfNeeded()
+        let scroll = host.scroll
+        scroll.accessibilityIdentifier = identifier
+        scroll.accessibilityLabel = "議論の結果表"
+        scroll.delegate = context.coordinator
+        // 1本指はパン、2本指は拡大縮小。親SwiftUIのMagnificationGestureと競合させない。
+        scroll.panGestureRecognizer.maximumNumberOfTouches = 1
+        let pinch = UIPinchGestureRecognizer(target: context.coordinator,
+                                              action: #selector(DiscussionNativeScrollCoordinator.handlePinch(_:)))
+        pinch.delegate = context.coordinator
+        scroll.addGestureRecognizer(pinch)
+        context.coordinator.revision = revision
+        context.coordinator.onOrigin = onOrigin
+        context.coordinator.onPinchChanged = onPinchChanged
+        context.coordinator.onPinchEnded = onPinchEnded
+        return host
+    }
+
+    func updateUIViewController(_ host: Host, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.onOrigin = onOrigin
+        coordinator.onPinchChanged = onPinchChanged
+        coordinator.onPinchEnded = onPinchEnded
+        // スクロール中は原点だけが変わるので、HostingControllerのrootViewは更新しない。
+        if coordinator.revision != revision {
+            coordinator.revision = revision
+            host.update(content: content, size: revision.size)
+        }
+        coordinator.publish(host.scroll.contentOffset)
+    }
+
+    final class Host: UIViewController {
+        let scroll = UIScrollView()
+        private let hosting: UIHostingController<Content>
+        private var contentSize: CGSize
+
+        init(content: Content, size: CGSize) {
+            hosting = UIHostingController(rootView: content)
+            contentSize = size
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.backgroundColor = .white
+            scroll.backgroundColor = .white
+            scroll.contentInsetAdjustmentBehavior = .never
+            scroll.frame = view.bounds
+            scroll.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.addSubview(scroll)
+            addChild(hosting)
+            hosting.view.backgroundColor = .clear
+            hosting.view.autoresizingMask = []
+            scroll.addSubview(hosting.view)
+            hosting.didMove(toParent: self)
+            layoutContent()
+        }
+
+        func update(content: Content, size: CGSize) {
+            hosting.rootView = content
+            contentSize = size
+            layoutContent()
+        }
+
+        private func layoutContent() {
+            hosting.view.frame = CGRect(origin: .zero, size: contentSize)
+            scroll.contentSize = contentSize
+        }
     }
 }
 
@@ -382,16 +512,20 @@ struct DiscussionResultTableView<Corner: View>: View {
     let metrics: DiscussionResultTableMetrics
     let identifierPrefix: String
     let corner: Corner
+    let onPinchChanged: (CGFloat) -> Void
+    let onPinchEnded: (CGFloat, Bool) -> Void
     @State private var scrollOrigin = CGPoint.zero
-    @Namespace private var viewportSpace
 
     init(grid: DiscussionGridProjection, selectedDay: Int, metrics: DiscussionResultTableMetrics,
-         identifierPrefix: String, @ViewBuilder corner: () -> Corner) {
+         identifierPrefix: String, onPinchChanged: @escaping (CGFloat) -> Void,
+         onPinchEnded: @escaping (CGFloat, Bool) -> Void, @ViewBuilder corner: () -> Corner) {
         self.grid = grid
         self.selectedDay = selectedDay
         self.metrics = metrics
         self.identifierPrefix = identifierPrefix
         self.corner = corner()
+        self.onPinchChanged = onPinchChanged
+        self.onPinchEnded = onPinchEnded
     }
 
     private var dateRow: DiscussionGridRow? { grid.rows.first { $0.id == .days } }
@@ -405,8 +539,6 @@ struct DiscussionResultTableView<Corner: View>: View {
             ZStack(alignment: .topLeading) {
                 trackedScroll(fixed: fixed, viewport: geometry.size, width: width)
                     .frame(width: geometry.size.width, height: geometry.size.height)
-                    .accessibilityLabel("議論の結果表")
-                    .accessibilityIdentifier(identifierPrefix)
 
                 // ScrollViewの子ではなく兄弟Viewとして重ねるため、
                 // スクロール自身のクリッピングや描画順序に固定見出しが影響されない。
@@ -420,7 +552,6 @@ struct DiscussionResultTableView<Corner: View>: View {
                     .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.25), lineWidth: 0.5))
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
-            .coordinateSpace(name: viewportSpace)
             .clipped()
         }
         .background(Color.white)
@@ -428,30 +559,17 @@ struct DiscussionResultTableView<Corner: View>: View {
             .allowsHitTesting(false))
     }
 
-    /// iOS 18以降はScrollView自身が通知するcontentOffsetを使用する。
-    /// 旧OSでは従来どおりビューの座標を測る。固定レイヤーはどちらも同じ原点を参照する。
-    @ViewBuilder
     private func trackedScroll(fixed: CGSize, viewport: CGSize, width: CGFloat) -> some View {
-        if #available(iOS 18.0, *) {
-            ScrollView([.horizontal, .vertical]) {
-                scrollContent(fixed: fixed, viewport: viewport, width: width)
-            }
-            .onScrollGeometryChange(for: CGPoint.self) { geometry in
-                CGPoint(x: -geometry.contentOffset.x - geometry.contentInsets.leading,
-                        y: -geometry.contentOffset.y - geometry.contentInsets.top)
-            } action: { _, origin in
-                scrollOrigin = origin
-            }
-        } else {
-            ScrollView([.horizontal, .vertical]) {
-                scrollContent(fixed: fixed, viewport: viewport, width: width)
-                    .background(GeometryReader { content in
-                        Color.clear.preference(key: DiscussionResultScrollOriginKey.self,
-                            value: content.frame(in: .named(viewportSpace)).origin)
-                    })
-            }
-            .onPreferenceChange(DiscussionResultScrollOriginKey.self) { scrollOrigin = $0 }
-        }
+        let size = CGSize(width: width, height: max(viewport.height,
+            fixed.height + CGFloat(resultRows.count) * metrics.rowHeight))
+        return DiscussionNativeScroll(
+            content: scrollContent(fixed: fixed, viewport: viewport, width: width),
+            revision: DiscussionScrollContentRevision(grid: grid, day: selectedDay,
+                metrics: metrics, fixed: fixed, size: size),
+            identifier: identifierPrefix,
+            onOrigin: { scrollOrigin = $0 },
+            onPinchChanged: onPinchChanged,
+            onPinchEnded: onPinchEnded)
     }
 
     /// 実スクロールの内容には通常の結果セルだけを描画し、見出しの分の空間を確保する。
