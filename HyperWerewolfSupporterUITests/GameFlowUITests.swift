@@ -122,6 +122,10 @@ final class GameFlowUITests: XCTestCase {
         let prefix = "discussion.results.expanded"
         let zoom = app.staticTexts[prefix + ".zoom"]
         let results = app.scrollViews[prefix]
+        // 初日は1日分だけ。表示領域が広い全画面でも未来日の空列を生成しない。
+        let firstDay = app.descendants(matching: .any).matching(identifier: prefix + ".day.1").firstMatch
+        XCTAssertTrue(firstDay.waitForExistence(timeout: uiWaitTimeout))
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: prefix + ".day.2").firstMatch.exists)
         let backgroundZoom = app.buttons["discussion.results.zoomIn"]
         let backgroundBlocked = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             !backgroundZoom.exists || !backgroundZoom.isHittable

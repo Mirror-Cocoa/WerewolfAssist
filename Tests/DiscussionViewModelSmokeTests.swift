@@ -81,10 +81,10 @@ struct DiscussionViewModelSmokeTests {
         model.requestDay(3)
         precondition(model.currentDay == 3 && model.dayPicker == nil)
 
-        // 動的な行、31論理列、結合セル。行IDから参照する。
-        let grid = DiscussionGridProjection(rows: model.presentation.resultRows)
+        // 動的な行、最新日までの7論理列、結合セル。行IDから参照する。
+        let grid = DiscussionGridProjection(rows: model.presentation.resultRows, latestDay: model.presentation.latestDay)
         precondition(grid.rows.count == 10)
-        precondition(grid.rows.allSatisfy { $0.cells.reduce(0) { $0 + $1.span } == 31 })
+        precondition(grid.rows.allSatisfy { $0.cells.reduce(0) { $0 + $1.span } == 7 })
         /// 画面上の行番号ではなく行IDでセルを取り出す。
         func cell(_ id: DiscussionResultRowID, _ column: Int) -> DiscussionGridCell? {
             grid.rows.first { $0.id == id }?.cells.first { $0.column == column }

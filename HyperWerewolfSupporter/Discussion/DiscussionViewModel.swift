@@ -117,6 +117,12 @@ final class DiscussionViewModel: ObservableObject {
         return true
     }
 
+    /// 生存者がいる場合のみ、最新日の次の1日を入力候補に含める。
+    var lastSelectableDay: Int {
+        session.latestDay + (session.state.players.contains { $0.isAlive } ? 1 : 0)
+    }
+
+    /// 過去日・最新日の選択と翌日への入力を区別し、確定前は表示日を変更しない。
     func requestDay(_ day: Int) {
         guard dayPicker == nil else { return }
         switch dayInput.request(day: day, in: session) {

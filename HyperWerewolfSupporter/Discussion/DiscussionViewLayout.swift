@@ -150,7 +150,8 @@ struct DiscussionResultTableMetrics: Equatable {
     }
 
     var cellWidth: CGFloat { 40 * scale }
-    var titleWidth: CGFloat { 76 * scale }
+    /// 11ptの全角文字約2文字と余白を基準に、判定者列をコンパクトにする。
+    var titleWidth: CGFloat { 28 * scale }
     var rowHeight: CGFloat { 28 * scale }
     var fontSize: CGFloat { 11 * scale }
     var statusFontSize: CGFloat { 9 * scale }
@@ -189,16 +190,20 @@ struct DiscussionGridRow: Identifiable, Equatable {
 // 意味を持つ動的な行から日付列と結合セルを生成する。
 struct DiscussionGridProjection: Equatable {
     let rows: [DiscussionGridRow]
+    let dayCount: Int
 
-    /// 行IDと由来を維持し、固定行番号や行数に依存しない表へ変換する。
-    init(rows: [DiscussionResultRow]) {
+    /// 最新日までの列を生成する。過去の記録も欠落させず、対戦開始時は最低1日分を表示する。
+    init(rows: [DiscussionResultRow], latestDay: Int) {
+        let recordedDay = rows.flatMap { $0.values.keys }.filter { $0 > 0 }.map { ($0 + 1) / 2 }.max() ?? 1
+        let days = max(1, latestDay, recordedDay)
+        dayCount = days
         self.rows = rows.map { row in
             /// 同じ行内の値を取得し、未入力の場合は既定の文字を返す。
             func cell(_ column: Int, _ span: Int = 1, _ fallback: String = "") -> DiscussionGridCell {
                 DiscussionGridCell(column: column, span: span, text: row.values[column] ?? fallback)
             }
             var result = [cell(0, 1, row.title)]
-            for day in 1...GameSession.maxDay {
+            for day in 1...days {
                 let column = day * 2 - 1
                 switch row.id {
                 case .days:

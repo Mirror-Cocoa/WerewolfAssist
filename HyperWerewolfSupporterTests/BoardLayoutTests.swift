@@ -10,6 +10,8 @@ final class BoardLayoutTests: XCTestCase {
         XCTAssertLessThan(standard.fontSize, 13)
         XCTAssertLessThan(standard.rowHeight, 36)
         XCTAssertLessThan(standard.cellWidth, 46)
+        XCTAssertGreaterThanOrEqual(standard.titleWidth, standard.fontSize * 2)
+        XCTAssertLessThanOrEqual(standard.titleWidth, standard.fontSize * 3)
         for percent in [80, 100, 120, 160] {
             let metrics = DiscussionResultTableMetrics(zoomPercent: percent)
             let scale = CGFloat(percent) / 100

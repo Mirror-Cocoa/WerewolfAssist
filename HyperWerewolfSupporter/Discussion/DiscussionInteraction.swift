@@ -146,7 +146,8 @@ struct DiscussionDayInput {
 
     mutating func request(day: Int, in session: GameSession) -> RequestOutcome {
         if session.selectDay(day) { return .selected }
-        guard day == session.latestDay + 1, day <= GameSession.maxDay else { return .ignored }
+        guard day == session.latestDay + 1,
+              session.state.players.contains(where: { $0.isAlive }) else { return .ignored }
         cancel()
         prepareChoices(in: session)
         return .showPicker

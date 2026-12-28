@@ -134,6 +134,25 @@ final class GameSessionTests: XCTestCase {
         XCTAssertTrue(session.state.fortuneResults.contains { $0.day == 1 && $0.from == first && $0.result == .melt })
     }
 
+    /// 15日固定の上限を持たず、生存者がいる限り有効な進行を受け付けることを確認する。
+    func testAdvanceBeyondFifteenDays() throws {
+        let session = try TestFixtures.session(names: (1...16).map { "参加者\($0)" })
+        let ids = session.state.players.map { $0.id }
+        for id in ids.prefix(15) {
+            XCTAssertTrue(session.advanceDay(hanged: id, killed: []))
+        }
+        XCTAssertEqual(session.latestDay, 16)
+        let presentation = DiscussionPresentation(session: session)
+        let grid = DiscussionGridProjection(rows: presentation.resultRows, latestDay: presentation.latestDay)
+        XCTAssertEqual(grid.dayCount, 16)
+        XCTAssertEqual(grid.rows.first?.cells.last?.text, "16日目")
+        XCTAssertTrue(grid.rows.allSatisfy { $0.cells.reduce(0) { $0 + $1.span } == 33 })
+        XCTAssertTrue(session.selectDay(1))
+        let past = DiscussionPresentation(session: session)
+        XCTAssertEqual(DiscussionGridProjection(rows: past.resultRows, latestDay: past.latestDay), grid)
+    }
+
+    /// 不正な死亡対象や過去日からの進行では状態を部分的に変更しない。
     func testInvalidDayAdvanceDoesNotPartiallyMutateSession() throws {
         let session = try TestFixtures.session()
         let ids = session.state.players.map { $0.id }
