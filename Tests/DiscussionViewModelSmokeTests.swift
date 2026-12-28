@@ -41,12 +41,12 @@ struct DiscussionViewModelSmokeTests {
 
         // 1段階目でキャンセル / 2段階目でキャンセル / 重複噛み。
         model.requestDay(2)
-        precondition(model.dayPicker?.componentCount == 1)
+        precondition(model.dayPicker?.selectingKilled == false)
         model.cancelDayPicker()
         precondition(model.currentDay == 1 && model.dayPicker == nil)
         model.requestDay(2)
         model.finishDayPicker([4]) // D を吊る予定
-        precondition(model.dayPicker?.componentCount == 2)
+        precondition(model.dayPicker?.selectingKilled == true)
         precondition(model.dayPicker?.choices.contains("D") == false)
         precondition(model.tapSeat(ids[1]) == .ignored)
         model.cancelDayPicker()
@@ -61,7 +61,7 @@ struct DiscussionViewModelSmokeTests {
         // GJで進む。死亡者に後から占い・CO登録でき、霊能は前日の吊り対象。
         model.requestDay(2)
         model.finishDayPicker([4])
-        model.finishDayPicker([1, 0])
+        model.finishDayPicker([1])
         precondition(model.currentDay == 2 && session.player(id: ids[3])?.death?.cause == .hang)
         precondition(model.tapSeat(ids[1]) == .updated)
         precondition(session.state.spiritResults.last?.to == ids[3])
@@ -91,7 +91,7 @@ struct DiscussionViewModelSmokeTests {
         }
         precondition(cell(.days, 1) == .init(column: 1, span: 2, text: "1日目"))
         precondition(cell(.hang, 1) == .init(column: 1, span: 2, text: "D"))
-        precondition(cell(.killed, 1)?.text == "-" && cell(.killed, 2)?.text == "-")
+        precondition(cell(.killed, 1) == .init(column: 1, span: 2, text: "GJ") && cell(.killed, 2) == nil)
         precondition(cell(.killed, 3)?.text == "C" && cell(.killed, 4)?.text == "E")
         precondition(cell(.claimant(.fortune, ids[0]), 1)?.text == "D")
         precondition(cell(.claimant(.fortune, ids[0]), 2)?.text == "白")

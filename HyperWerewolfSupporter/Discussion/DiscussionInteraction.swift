@@ -134,7 +134,6 @@ struct DiscussionDayInput {
     private(set) var selectingKilled = false
     private var pendingHang: UUID?
 
-    var componentCount: Int { selectingKilled ? 2 : 1 }
 
     func title(for choice: Choice, in session: GameSession) -> String {
         switch choice {
@@ -171,28 +170,30 @@ struct DiscussionDayInput {
         choices.removeAll()
     }
 
+    /// 吊りは1人、噛みはGJ・1人・任意の2人を受け付け、確定に成功した場合だけ日付を進める。
     mutating func finish(selection: [Int]?, in session: GameSession) -> FinishOutcome {
         guard let selection = selection, selection.allSatisfy({ choices.indices.contains($0) }),
               let first = selection.first else { return cancelled() }
 
         if !selectingKilled {
-            guard case .player(let id) = choices[first] else { return cancelled() }
+            guard selection.count == 1, case .player(let id) = choices[first] else { return cancelled() }
             pendingHang = id
             selectingKilled = true
             prepareChoices(in: session)
             return .showKilledPicker
         }
 
-        guard let hanged = pendingHang, selection.count == 2 else { return cancelled() }
+        guard let hanged = pendingHang, (1...2).contains(selection.count) else { return cancelled() }
+        let secondChoice = selection.dropFirst().first.map { choices[$0] }
         var killed: [UUID] = []
         switch choices[first] {
         case .placeholder:
             return cancelled()
         case .noDeath:
-            if case .player = choices[selection[1]] { return cancelled() }
+            if case .some(.player(_)) = secondChoice { return cancelled() }
         case .player(let id):
             killed.append(id)
-            if case .player(let second) = choices[selection[1]] { killed.append(second) }
+            if case .some(.player(let second)) = secondChoice { killed.append(second) }
         }
 
         let advanced = session.advanceDay(hanged: hanged, killed: killed)

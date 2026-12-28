@@ -8,9 +8,6 @@ struct DiscussionView: View {
     // 個人設定は対戦データから分離し、ゲーム終了や新規対戦でリセットしない。
     @AppStorage(DiscussionResultDisplaySettings.zoomKey)
     private var resultZoom = DiscussionResultDisplaySettings.defaultZoom
-    @AppStorage(DiscussionResultDisplaySettings.controlsKey)
-    private var showsResultZoomControls = DiscussionResultDisplaySettings.defaultShowsControls
-    @State private var showsExpandedResults = false
 
     /// Safe Area 内の本体と役職フッターを別領域に配置する。
     /// CO管理はその全体に重ねるため、開閉しても背後の盤面や結果表が再配置されない。
@@ -26,9 +23,9 @@ struct DiscussionView: View {
                                       onSelect: { viewModel.selectRole($0) })
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // 全画面の結果表が表示中は背後の操作・読み上げを遮断する。
-            .allowsHitTesting(coEditorID == nil && !showsExpandedResults)
-            .accessibilityHidden(coEditorID != nil || showsExpandedResults)
+            // CO管理中は背後の操作・読み上げを遮断する。
+            .allowsHitTesting(coEditorID == nil)
+            .accessibilityHidden(coEditorID != nil)
             .overlayPreferenceValue(DiscussionBoardRegionKey.self) { region in
                 GeometryReader { geometry in
                     if let region {
@@ -46,21 +43,6 @@ struct DiscussionView: View {
         .sheet(isPresented: Binding(get: { viewModel.dayPicker != nil },
                                     set: { if !$0 { viewModel.cancelDayPicker() } })) {
             DiscussionDayPickerHost(viewModel: viewModel)
-        }
-        .fullScreenCover(isPresented: $showsExpandedResults) {
-            NavigationStack {
-                resultPanel(expanded: true)
-                    .padding(8)
-                    .background(Color.white)
-                    .navigationTitle("結果表")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("完了") { showsExpandedResults = false }
-                                .accessibilityIdentifier("discussion.results.closeExpanded")
-                        }
-                    }
-            }
         }
     }
 
@@ -154,24 +136,21 @@ struct DiscussionView: View {
             .frame(height: layout.controlsHeight)
             .accessibilityIdentifier("discussion.controls")
 
-            resultPanel(expanded: false)
+            resultPanel
                 .frame(height: layout.resultsHeight)
         }
         .frame(width: layout.detailsSize.width, height: layout.detailsSize.height)
         .clipped()
     }
 
-    /// 通常表と全画面表は同じ投影・現在日・個人設定を使う。
-    /// 全画面表示は閲覧専用で、ゲーム進行・タイマー・CO入力を変更しない。
-    private func resultPanel(expanded: Bool) -> some View {
+    /// 結果表のみをピンチで拡大縮小し、ゲーム進行や盤面の寸法に影響させない。
+    private var resultPanel: some View {
         DiscussionResultPanel(
             grid: DiscussionGridProjection(rows: viewModel.presentation.resultRows,
                                            latestDay: viewModel.presentation.latestDay),
             selectedDay: viewModel.currentDay,
             zoomPercent: $resultZoom,
-            showsZoomControls: $showsResultZoomControls,
-            identifierPrefix: expanded ? "discussion.results.expanded" : "discussion.results",
-            onExpand: expanded ? nil : { showsExpandedResults = true }
+            identifierPrefix: "discussion.results"
         )
     }
 
@@ -391,42 +370,73 @@ private struct DiscussionDayPickerView: View {
     let onCancel: () -> Void
     @State private var first = 0
     @State private var second = 0
+    @State private var showsSecond = false
 
-    /// 当日進行に必要な対象者選択と確認・キャンセルを表示する。噛みの段階では任意の2人目も選択可能にする。
+    /// 2人目の候補は1人目の選択に応じて変わり、GJ・重複を防ぐ。
+    private var secondCandidates: [Int] { picker.secondVictimIndices(first: first) }
+
+    /// 追加した場合は実在する別の参加者を選んでから確定する。
+    private var canConfirm: Bool {
+        first > 0 && (!showsSecond || secondCandidates.contains(second))
+    }
+
+    /// 最初は一晩1人の噛みだけを入力し、例外時に2人目の欄を追加・削除できる。
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    choice(picker.selectingKilled ? "噛み対象 1" : "吊り対象", selection: $first)
-                    if picker.componentCount == 2 {
-                        choice("噛み対象 2（任意）", selection: $second)
+                    choice(picker.selectingKilled ? "噛み対象" : "吊り対象",
+                           selection: $first, indices: Array(picker.choices.indices))
+                        .accessibilityIdentifier("dayPicker.first")
+                    if picker.selectingKilled {
+                        if showsSecond {
+                            choice("噛み対象 2", selection: $second, indices: [0] + secondCandidates)
+                                .accessibilityIdentifier("dayPicker.second")
+                            Button("2人目を削除", role: .destructive) {
+                                showsSecond = false
+                                second = 0
+                            }
+                            .accessibilityIdentifier("dayPicker.removeSecond")
+                        } else {
+                            Button {
+                                second = 0
+                                showsSecond = true
+                            } label: {
+                                Label("2人目を追加", systemImage: "plus.circle")
+                            }
+                            .disabled(secondCandidates.isEmpty)
+                            .accessibilityIdentifier("dayPicker.addSecond")
+                        }
                     }
                 }
                 .padding()
+            }
+            .onChange(of: first) { _ in
+                if secondCandidates.isEmpty { showsSecond = false }
+                if !secondCandidates.contains(second) { second = 0 }
             }
             .navigationTitle(picker.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("キャンセル", action: onCancel)
+                        .accessibilityIdentifier("dayPicker.cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(picker.selectingKilled ? "確定" : "次へ") {
-                        onConfirm(picker.componentCount == 2 ? [first, second] : [first])
+                        onConfirm(showsSecond ? [first, second] : [first])
                     }
+                    .disabled(!canConfirm)
+                    .accessibilityIdentifier("dayPicker.confirm")
                 }
             }
         }
     }
 
-    /// 候補者のインデックスを選択するメニューを構築する。
-    /// - Parameters:
-    ///   - title: 対象の説明（吊り対象、噛み対象など）。
-    ///   - selection: 選択中の候補インデックスとの双方向 Binding。
-    /// - Returns: 候補一覧を表示する Picker。
-    private func choice(_ title: String, selection: Binding<Int>) -> some View {
+    /// 選択候補の元インデックスを保持して、モデルへそのまま渡せるメニューを構築する。
+    private func choice(_ title: String, selection: Binding<Int>, indices: [Int]) -> some View {
         Picker(title, selection: selection) {
-            ForEach(picker.choices.indices, id: \.self) { index in
+            ForEach(indices, id: \.self) { index in
                 Text(picker.choices[index]).tag(index)
             }
         }

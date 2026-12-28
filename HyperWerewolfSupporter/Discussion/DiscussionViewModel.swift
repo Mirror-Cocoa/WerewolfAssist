@@ -14,7 +14,11 @@ struct DiscussionDayPickerPresentation {
     let selectingKilled: Bool
     let choices: [String]
     var title: String { selectingKilled ? "噛まれた人を選択" : "吊られた人を選択" }
-    var componentCount: Int { selectingKilled ? 2 : 1 }
+    /// 実際の参加者だけが2人目になれる。先に選んだ人とGJは候補に含めない。
+    func secondVictimIndices(first: Int) -> [Int] {
+        guard selectingKilled, first >= 2, choices.indices.contains(first) else { return [] }
+        return choices.indices.filter { $0 >= 2 && $0 != first }
+    }
 }
 
 // UIKit / SwiftUI に依存しない画面状態と操作の窓口。
@@ -132,8 +136,10 @@ final class DiscussionViewModel: ObservableObject {
         }
     }
 
+    /// 吊りは1欄、噛みは追加の有無に応じて1欄または2欄で確定する。
     func finishDayPicker(_ rows: [Int]) {
-        guard let picker = dayPicker, rows.count == picker.componentCount else { return }
+        guard let picker = dayPicker,
+              rows.count == 1 || (picker.selectingKilled && rows.count == 2) else { return }
         switch dayInput.finish(selection: rows, in: session) {
         case .showKilledPicker: publishDayPicker()
         case .advanced:

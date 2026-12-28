@@ -290,135 +290,78 @@ struct DiscussionBoardView: View {
 
 }
 
-/// 結果表の操作だけを受け持つ。倍率・操作欄の表示は親画面の個人設定へ反映する。
+/// 結果表だけのピンチ倍率を保存し、左上のヘルプから操作方法を確認できるようにする。
 struct DiscussionResultPanel: View {
     let grid: DiscussionGridProjection
     let selectedDay: Int
     @Binding var zoomPercent: Int
-    @Binding var showsZoomControls: Bool
-    /// 通常表・全画面表は同時に階層へ存在しうるため、各表示の操作対象を区別する。
     let identifierPrefix: String
-    let onExpand: (() -> Void)?
+    @GestureState private var pinchScale: CGFloat = 1
+    @State private var showsHelp = false
 
-    /// 保存された不正な値も表示やボタンの有効判定には使用しない。
-    private var zoom: Int { DiscussionResultDisplaySettings.clampedZoom(zoomPercent) }
+    /// 保存された倍率設定を親画面と共有する。ヘルプやピンチの途中状態は表のみに保持する。
+    init(grid: DiscussionGridProjection, selectedDay: Int, zoomPercent: Binding<Int>, identifierPrefix: String) {
+        self.grid = grid
+        self.selectedDay = selectedDay
+        self._zoomPercent = zoomPercent
+        self.identifierPrefix = identifierPrefix
+    }
 
-    /// 操作欄を非表示にしても、固定された左上メニューから操作欄の表示と倍率変更ができる。
-    /// 高さが足りない回転・小型画面では操作欄を一時省略し、表の閲覧を優先する。
+    /// ジェスチャー途中も文字とセルを同じ倍率で再計算し、確定時だけ保存する。
+    private var zoom: Int {
+        DiscussionResultDisplaySettings.magnifiedZoom(zoomPercent, factor: pinchScale)
+    }
+
+    /// 1本指の縦横スクロールを残し、2本指のピンチを同時認識する。
     var body: some View {
-        GeometryReader { geometry in
-            VStack(spacing: 0) {
-                if showsZoomControls && geometry.size.height >= 132 {
-                    // 操作欄の候補を同時に生成せず、子要素固有の識別子を維持する。
-                    Group {
-                        if geometry.size.width >= 180 {
-                            zoomControls
-                        } else {
-                            ScrollView(.horizontal, showsIndicators: false) { zoomControls }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .frame(height: 44)
-                }
-                DiscussionResultTableView(
-                    grid: grid,
-                    selectedDay: selectedDay,
-                    metrics: DiscussionResultTableMetrics(zoomPercent: zoom),
-                    identifierPrefix: identifierPrefix
-                ) {
-                    resultsMenu
-                }
-            }
+        DiscussionResultTableView(
+            grid: grid,
+            selectedDay: selectedDay,
+            metrics: DiscussionResultTableMetrics(zoomPercent: zoom),
+            identifierPrefix: identifierPrefix
+        ) {
+            helpButton
         }
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            MagnificationGesture()
+                .updating($pinchScale) { scale, state, _ in state = scale }
+                .onEnded { scale in
+                    zoomPercent = DiscussionResultDisplaySettings.magnifiedZoom(zoomPercent, factor: scale)
+                }
+        )
         .onAppear {
-            if zoomPercent != zoom { zoomPercent = zoom }
+            zoomPercent = DiscussionResultDisplaySettings.clampedZoom(zoomPercent)
+        }
+        .alert("結果表の操作方法", isPresented: $showsHelp) {
+            Button("閉じる", role: .cancel) {}
+        } message: {
+            Text("2本指を広げると拡大、つまむと縮小できます。倍率は次の対戦にも引き継がれます。")
         }
     }
 
-    /// 見た目は小さくし、各ボタンのタップ領域は44ptを確保する。
-    private var zoomControls: some View {
-        HStack(spacing: 0) {
-            zoomButton("minus", label: "結果表を縮小", identifier: "zoomOut",
-                       enabled: zoom > DiscussionResultDisplaySettings.zoomRange.lowerBound) {
-                changeZoom(increasing: false)
-            }
-            Text("\(zoom)%")
-                .font(.system(size: 12).monospacedDigit())
-                .foregroundColor(.black)
-                // 静的な表示は値属性ではなく、表示と同じ倍率を含む読み上げラベルで伝える。
-                .accessibilityLabel("結果表の倍率 \(zoom)パーセント")
-                .accessibilityIdentifier(identifierPrefix + ".zoom")
-            zoomButton("plus", label: "結果表を拡大", identifier: "zoomIn",
-                       enabled: zoom < DiscussionResultDisplaySettings.zoomRange.upperBound) {
-                changeZoom(increasing: true)
-            }
-            zoomButton("arrow.counterclockwise", label: "結果表を標準倍率に戻す",
-                       identifier: "resetZoom",
-                       enabled: zoom != DiscussionResultDisplaySettings.defaultZoom) {
-                zoomPercent = DiscussionResultDisplaySettings.defaultZoom
-            }
-        }
-        .fixedSize(horizontal: true, vertical: false)
-    }
-
-    /// 大きなタップ領域と小さなアイコンを分離し、読み上げ時も操作が判別できるようにする。
-    private func zoomButton(_ symbol: String, label: String, identifier: String,
-                            enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(enabled ? .blue : .gray)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .accessibilityLabel(label)
-        .accessibilityIdentifier(identifierPrefix + "." + identifier)
-    }
-
-    /// 標準倍率から一定間隔で増減する。通常・全画面の両方が同じ保存値を使う。
-    private func changeZoom(increasing: Bool) {
-        zoomPercent = DiscussionResultDisplaySettings.adjustedZoom(zoom, increasing: increasing)
-    }
-
-    /// 操作欄を隠したときや高さが足りないときにも、ここで再表示・倍率変更・全画面化を行える。
-    private var resultsMenu: some View {
-        Menu {
-            if let onExpand {
-                Button(action: onExpand) {
-                    Label("結果表を全画面表示", systemImage: "arrow.up.left.and.arrow.down.right")
-                }
-                .accessibilityIdentifier(identifierPrefix + ".expand")
-            }
-            Button {
-                showsZoomControls.toggle()
-            } label: {
-                Label(showsZoomControls ? "倍率操作欄を非表示" : "倍率操作欄を表示",
-                      systemImage: showsZoomControls ? "eye.slash" : "eye")
-            }
-            .accessibilityIdentifier(identifierPrefix + ".toggleZoomControls")
-            Button { changeZoom(increasing: false) } label: {
-                Label("縮小（\(zoom)%）", systemImage: "minus")
-            }
-            .disabled(zoom <= DiscussionResultDisplaySettings.zoomRange.lowerBound)
-            Button { changeZoom(increasing: true) } label: {
-                Label("拡大（\(zoom)%）", systemImage: "plus")
-            }
-            .disabled(zoom >= DiscussionResultDisplaySettings.zoomRange.upperBound)
-            Button { zoomPercent = DiscussionResultDisplaySettings.defaultZoom } label: {
-                Label("標準倍率に戻す", systemImage: "arrow.counterclockwise")
-            }
-            .disabled(zoom == DiscussionResultDisplaySettings.defaultZoom)
+    /// 青い丸の？はヘルプ専用。VoiceOverでも拡大縮小できるよう追加操作を提供する。
+    private var helpButton: some View {
+        Button {
+            showsHelp = true
         } label: {
-            Image(systemName: "ellipsis")
+            Image(systemName: "questionmark.circle.fill")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundColor(.blue)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel("結果表の表示設定")
-        .accessibilityIdentifier(identifierPrefix + ".menu")
+        .buttonStyle(.plain)
+        .accessibilityLabel("結果表の操作方法")
+        .accessibilityValue("\(zoom)パーセント")
+        .accessibilityHint("2本指で拡大縮小できます")
+        .accessibilityIdentifier(identifierPrefix + ".help")
+        .accessibilityAction(named: Text("拡大")) {
+            zoomPercent = DiscussionResultDisplaySettings.adjustedZoom(zoomPercent, increasing: true)
+        }
+        .accessibilityAction(named: Text("縮小")) {
+            zoomPercent = DiscussionResultDisplaySettings.adjustedZoom(zoomPercent, increasing: false)
+        }
     }
 }
 
@@ -443,7 +386,7 @@ struct DiscussionResultTableView<Corner: View>: View {
     @State private var scrollOrigin = CGPoint.zero
     @Namespace private var scrollSpace
 
-    /// 左上セルのメニューを保持し、通常表と全画面表の操作対象を識別子で分離する。
+    /// 左上セルにヘルプを配置し、スクロールしても利用できる状態を保つ。
     init(grid: DiscussionGridProjection, selectedDay: Int, metrics: DiscussionResultTableMetrics,
          identifierPrefix: String, @ViewBuilder corner: () -> Corner) {
         self.grid = grid
@@ -458,17 +401,19 @@ struct DiscussionResultTableView<Corner: View>: View {
     private var resultRows: [DiscussionGridRow] { grid.rows.filter { $0.id != .days } }
 
     /// 見出しと結果を同じスクロールコンテンツに置くことで列の横位置を常に一致させる。
-    /// 見出しは逆方向のオフセットで固定し、前面に描画して背後のセルと重ならないようにする。
+    /// 日付・左列は固定し、役職見出しは次の役職に押し出されるまで日付行の直下へ固定する。
     var body: some View {
         GeometryReader { geometry in
             let fixed = metrics.frozenSize(in: geometry.size)
             let width = max(geometry.size.width, fixed.width + metrics.cellWidth * CGFloat(grid.dayCount * 2))
+            // 高倍率や回転時にも結果行を1行以上表示できる場合だけ2段目を固定する。
+            let pinsRoleHeader = geometry.size.height >= fixed.height + metrics.rowHeight * 2
             ScrollView([.horizontal, .vertical]) {
                 // 最大16人の有限な行。日付ヘッダーを画面外でも保持して固定位置に描画する。
                 VStack(spacing: 0) {
                     dateHeader(fixed: fixed, width: width)
                         .offset(y: -scrollOrigin.y)
-                        .zIndex(1)
+                        .zIndex(2)
                     ForEach(resultRows) { row in
                         HStack(spacing: 0) {
                             if let title = row.cells.first {
@@ -482,6 +427,9 @@ struct DiscussionResultTableView<Corner: View>: View {
                             }
                         }
                         .frame(width: width, alignment: .leading)
+                        .background(Color.white)
+                        .offset(y: pinsRoleHeader ? roleHeaderOffset(row) : 0)
+                        .zIndex(row.isHeader ? 1 : 0)
                     }
                 }
                 // 初日など内容が狭いときも左上を起点にし、追従位置の基準を変えない。
@@ -503,7 +451,15 @@ struct DiscussionResultTableView<Corner: View>: View {
             .allowsHitTesting(false))
     }
 
-    /// 日付セルは結果と同じ列幅で描画する。左上メニューのみ横方向も固定する。
+    /// 最初の役職行が日付直下に達すると固定し、次の役職行と重ならない位置まで補正する。
+    private func roleHeaderOffset(_ row: DiscussionGridRow) -> CGFloat {
+        let rows = resultRows
+        guard row.isHeader, let index = rows.firstIndex(where: { $0.id == row.id }) else { return 0 }
+        let nextIndex = rows.indices.dropFirst(index + 1).first { rows[$0].isHeader }
+        return metrics.stickyHeaderOffset(index: index, nextIndex: nextIndex, scrollY: -scrollOrigin.y)
+    }
+
+    /// 日付セルは結果と同じ列幅で描画する。左上ヘルプのみ横方向も固定する。
     private func dateHeader(fixed: CGSize, width: CGFloat) -> some View {
         HStack(spacing: 0) {
             corner

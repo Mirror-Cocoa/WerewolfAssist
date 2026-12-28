@@ -123,9 +123,7 @@ struct DiscussionBoardLayout {
 /// 対戦の状態から独立した結果表の個人設定。100%は新しいコンパクトな標準寸法を表す。
 enum DiscussionResultDisplaySettings {
     static let zoomKey = "discussion.results.zoomPercent"
-    static let controlsKey = "discussion.results.showZoomControls"
     static let defaultZoom = 100
-    static let defaultShowsControls = true
     static let zoomRange = 80...160
     static let zoomStep = 10
 
@@ -134,7 +132,15 @@ enum DiscussionResultDisplaySettings {
         min(zoomRange.upperBound, max(zoomRange.lowerBound, percent))
     }
 
-    /// 現在値を検証してから増減し、上限・下限を超えない。
+    /// ピンチ開始時の倍率に、ジェスチャー全体の倍率を適用する。途中値を累積しない。
+    static func magnifiedZoom(_ percent: Int, factor: CGFloat) -> Int {
+        guard factor.isFinite, factor > 0 else { return clampedZoom(percent) }
+        let scaled = CGFloat(clampedZoom(percent)) * factor
+        let safe = min(CGFloat(zoomRange.upperBound), max(CGFloat(zoomRange.lowerBound), scaled))
+        return Int(safe.rounded())
+    }
+
+    /// VoiceOverの代替操作では一定間隔で増減し、上限・下限を超えない。
     static func adjustedZoom(_ percent: Int, increasing: Bool) -> Int {
         clampedZoom(clampedZoom(percent) + (increasing ? zoomStep : -zoomStep))
     }
@@ -155,8 +161,16 @@ struct DiscussionResultTableMetrics: Equatable {
     var rowHeight: CGFloat { 28 * scale }
     var fontSize: CGFloat { 11 * scale }
     var statusFontSize: CGFloat { 9 * scale }
-    /// 固定見出しのメニューは結果表の表示が小さくても押しやすい寸法を優先する。
-    var headerHeight: CGFloat { max(44, rowHeight) }
+    /// 日付行は他の行と同じ高さにする。
+    var headerHeight: CGFloat { rowHeight }
+
+    /// 日付の下に役職行を固定し、次の役職見出しが近づいたら押し出す。
+    /// indexは日付行を除いた行番号。縦方向の移動量だけを補正し、横の列はそのまま揃える。
+    func stickyHeaderOffset(index: Int, nextIndex: Int?, scrollY: CGFloat) -> CGFloat {
+        let offset = max(0, scrollY - CGFloat(index) * rowHeight)
+        guard let nextIndex else { return offset }
+        return min(offset, max(0, CGFloat(nextIndex - index - 1) * rowHeight))
+    }
 
     /// 小さな画面・回転途中では固定見出しが全領域を占有しないよう制限する。
     func frozenSize(in available: CGSize) -> CGSize {
@@ -210,6 +224,14 @@ struct DiscussionGridProjection: Equatable {
                     result.append(cell(column, 2, "\(day)日目"))
                 case .hang:
                     result.append(cell(column, 2))
+                case .killed:
+                    // GJ・1人・未確定は1セル、実際に2人の死亡記録がある日だけ分割する。
+                    if row.values[column + 1] != nil {
+                        result.append(cell(column))
+                        result.append(cell(column + 1))
+                    } else {
+                        result.append(cell(column, 2))
+                    }
                 case .roleHeader:
                     result.append(cell(column, 1, "対象"))
                     result.append(cell(column + 1, 1, "結果"))
