@@ -1,8 +1,82 @@
 import XCTest
 import Foundation
+import SwiftUI
 @testable import HyperWerewolfSupporter
 
 final class BoardLayoutTests: XCTestCase {
+    /// 新しい100%を基準に、倍率が文字サイズ・セル寸法をまとめて変えることを確認する。
+    func testResultTableZoomScalesTextAndCellsTogether() {
+        let standard = DiscussionResultTableMetrics(zoomPercent: 100)
+        XCTAssertLessThan(standard.fontSize, 13)
+        XCTAssertLessThan(standard.rowHeight, 36)
+        XCTAssertLessThan(standard.cellWidth, 46)
+        for percent in [80, 100, 120, 160] {
+            let metrics = DiscussionResultTableMetrics(zoomPercent: percent)
+            let scale = CGFloat(percent) / 100
+            XCTAssertEqual(metrics.fontSize, standard.fontSize * scale, accuracy: 0.001)
+            XCTAssertEqual(metrics.statusFontSize, standard.statusFontSize * scale, accuracy: 0.001)
+            XCTAssertEqual(metrics.rowHeight, standard.rowHeight * scale, accuracy: 0.001)
+            XCTAssertEqual(metrics.cellWidth, standard.cellWidth * scale, accuracy: 0.001)
+            XCTAssertEqual(metrics.titleWidth, standard.titleWidth * scale, accuracy: 0.001)
+        }
+    }
+
+    /// 壊れた保存値や連続操作でも安全な範囲を保ち、標準倍率に戻せることを検証する。
+    func testResultTableZoomClampsAndStepsWithinAllowedRange() {
+        typealias Settings = DiscussionResultDisplaySettings
+        XCTAssertEqual(Settings.defaultZoom, 100)
+        XCTAssertTrue(Settings.defaultShowsControls)
+        XCTAssertEqual(Settings.clampedZoom(Int.min), 80)
+        XCTAssertEqual(Settings.clampedZoom(Int.max), 160)
+        XCTAssertEqual(Settings.adjustedZoom(80, increasing: false), 80)
+        XCTAssertEqual(Settings.adjustedZoom(160, increasing: true), 160)
+        XCTAssertEqual(Settings.adjustedZoom(100, increasing: true), 110)
+        XCTAssertEqual(Settings.adjustedZoom(110, increasing: false), 100)
+        XCTAssertEqual(Settings.adjustedZoom(Int.max, increasing: true), 160)
+        XCTAssertEqual(DiscussionResultTableMetrics(zoomPercent: Int.min),
+                       DiscussionResultTableMetrics(zoomPercent: 80))
+    }
+
+    /// 個人設定と同じAppStorageキーは、新しいビュー相当のインスタンスでも同じ値を復元する。
+    @MainActor
+    func testResultTableDisplaySettingsPersistInAppStorage() throws {
+        typealias Settings = DiscussionResultDisplaySettings
+        let suite = "ResultTableTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let zoom = AppStorage(wrappedValue: Settings.defaultZoom, Settings.zoomKey, store: defaults)
+        let controls = AppStorage(wrappedValue: Settings.defaultShowsControls, Settings.controlsKey, store: defaults)
+        XCTAssertEqual(zoom.wrappedValue, 100)
+        XCTAssertTrue(controls.wrappedValue)
+
+        zoom.wrappedValue = 120
+        controls.wrappedValue = false
+
+        let reopened = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let restoredZoom = AppStorage(wrappedValue: Settings.defaultZoom, Settings.zoomKey, store: reopened)
+        let restoredControls = AppStorage(wrappedValue: Settings.defaultShowsControls, Settings.controlsKey, store: reopened)
+        XCTAssertEqual(restoredZoom.wrappedValue, 120)
+        XCTAssertFalse(restoredControls.wrappedValue)
+    }
+
+    /// 固定行列は画面の空き領域をすべて占有せず、最大倍率・狭小領域でも結果欄に余地を残す。
+    func testResultTableFrozenRegionLeavesScrollableContent() {
+        let metrics = DiscussionResultTableMetrics(zoomPercent: 160)
+        for size in [CGSize(width: 320, height: 108), CGSize(width: 60, height: 32),
+                     CGSize(width: 1024, height: 700), .zero] {
+            let fixed = metrics.frozenSize(in: size)
+            XCTAssertGreaterThanOrEqual(fixed.width, 0)
+            XCTAssertGreaterThanOrEqual(fixed.height, 0)
+            XCTAssertLessThanOrEqual(fixed.width, size.width * 0.45)
+            XCTAssertLessThanOrEqual(fixed.height, size.height * 0.5)
+            if size.width > 0 && size.height > 0 {
+                XCTAssertGreaterThan(size.width - fixed.width, 0)
+                XCTAssertGreaterThan(size.height - fixed.height, 0)
+            }
+        }
+    }
+
     /// 広い画面でもペインが固定幅を維持し、狭い画面では利用可能幅を超えないことを検証する。
     func testCOInspectorWidthFitsAvailableSpaceWithoutGrowing() {
         XCTAssertEqual(DiscussionInspectorLayout.width(in: 850), 350)

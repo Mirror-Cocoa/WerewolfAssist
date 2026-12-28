@@ -28,9 +28,11 @@ struct WerewolfAssistApp: App {
     }
 
     /// アプリのウィンドウとルート画面を構成する。従来のライトモード固定も維持する。
+    /// AppStorageも同じ保存先を使い、DebugのUIテストから実際の個人設定を書き換えない。
     var body: some Scene {
         WindowGroup {
             AppRootView(defaults: defaults)
+                .defaultAppStorage(defaults)
                 .preferredColorScheme(.light)
         }
     }

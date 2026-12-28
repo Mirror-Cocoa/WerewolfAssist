@@ -120,6 +120,50 @@ struct DiscussionBoardLayout {
     }
 }
 
+/// 対戦の状態から独立した結果表の個人設定。100%は新しいコンパクトな標準寸法を表す。
+enum DiscussionResultDisplaySettings {
+    static let zoomKey = "discussion.results.zoomPercent"
+    static let controlsKey = "discussion.results.showZoomControls"
+    static let defaultZoom = 100
+    static let defaultShowsControls = true
+    static let zoomRange = 80...160
+    static let zoomStep = 10
+
+    /// 保存済みの不正な倍率も安全な範囲に補正し、負の寸法や極端な拡大を防ぐ。
+    static func clampedZoom(_ percent: Int) -> Int {
+        min(zoomRange.upperBound, max(zoomRange.lowerBound, percent))
+    }
+
+    /// 現在値を検証してから増減し、上限・下限を超えない。
+    static func adjustedZoom(_ percent: Int, increasing: Bool) -> Int {
+        clampedZoom(clampedZoom(percent) + (increasing ? zoomStep : -zoomStep))
+    }
+}
+
+/// 文字とセルの寸法を同じ倍率で変換する。盤面やタイマーの寸法はこの型に含めない。
+struct DiscussionResultTableMetrics: Equatable {
+    let scale: CGFloat
+
+    /// 標準の値を基準に、読み取れる範囲で同一倍率を適用する。
+    init(zoomPercent: Int) {
+        scale = CGFloat(DiscussionResultDisplaySettings.clampedZoom(zoomPercent)) / 100
+    }
+
+    var cellWidth: CGFloat { 40 * scale }
+    var titleWidth: CGFloat { 76 * scale }
+    var rowHeight: CGFloat { 28 * scale }
+    var fontSize: CGFloat { 11 * scale }
+    var statusFontSize: CGFloat { 9 * scale }
+    /// 固定見出しのメニューは結果表の表示が小さくても押しやすい寸法を優先する。
+    var headerHeight: CGFloat { max(44, rowHeight) }
+
+    /// 小さな画面・回転途中では固定見出しが全領域を占有しないよう制限する。
+    func frozenSize(in available: CGSize) -> CGSize {
+        CGSize(width: min(titleWidth, max(0, available.width * 0.45)),
+               height: min(headerHeight, max(0, available.height * 0.5)))
+    }
+}
+
 struct DiscussionGridCell: Identifiable, Equatable {
     let column: Int
     let span: Int

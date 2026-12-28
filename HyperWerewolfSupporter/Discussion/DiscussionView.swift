@@ -5,6 +5,12 @@ struct DiscussionView: View {
     @ObservedObject var viewModel: DiscussionViewModel
     @Binding var coEditorID: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // 個人設定は対戦データから分離し、ゲーム終了や新規対戦でリセットしない。
+    @AppStorage(DiscussionResultDisplaySettings.zoomKey)
+    private var resultZoom = DiscussionResultDisplaySettings.defaultZoom
+    @AppStorage(DiscussionResultDisplaySettings.controlsKey)
+    private var showsResultZoomControls = DiscussionResultDisplaySettings.defaultShowsControls
+    @State private var showsExpandedResults = false
 
     /// Safe Area 内の本体と役職フッターを別領域に配置する。
     /// CO管理はその全体に重ねるため、開閉しても背後の盤面や結果表が再配置されない。
@@ -20,8 +26,9 @@ struct DiscussionView: View {
                                       onSelect: { viewModel.selectRole($0) })
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .allowsHitTesting(coEditorID == nil)
-            .accessibilityHidden(coEditorID != nil)
+            // 全画面の結果表が表示中は背後の操作・読み上げを遮断する。
+            .allowsHitTesting(coEditorID == nil && !showsExpandedResults)
+            .accessibilityHidden(coEditorID != nil || showsExpandedResults)
             .overlayPreferenceValue(DiscussionBoardRegionKey.self) { region in
                 GeometryReader { geometry in
                     if let region {
@@ -39,6 +46,21 @@ struct DiscussionView: View {
         .sheet(isPresented: Binding(get: { viewModel.dayPicker != nil },
                                     set: { if !$0 { viewModel.cancelDayPicker() } })) {
             DiscussionDayPickerHost(viewModel: viewModel)
+        }
+        .fullScreenCover(isPresented: $showsExpandedResults) {
+            NavigationStack {
+                resultPanel(expanded: true)
+                    .padding(8)
+                    .background(Color.white)
+                    .navigationTitle("結果表")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("完了") { showsExpandedResults = false }
+                                .accessibilityIdentifier("discussion.results.closeExpanded")
+                        }
+                    }
+            }
         }
     }
 
@@ -132,14 +154,24 @@ struct DiscussionView: View {
             .frame(height: layout.controlsHeight)
             .accessibilityIdentifier("discussion.controls")
 
-            DiscussionResultTableView(grid: DiscussionGridProjection(
-                rows: viewModel.presentation.resultRows
-            ))
-            .equatable()
-            .frame(height: layout.resultsHeight)
+            resultPanel(expanded: false)
+                .frame(height: layout.resultsHeight)
         }
         .frame(width: layout.detailsSize.width, height: layout.detailsSize.height)
         .clipped()
+    }
+
+    /// 通常表と全画面表は同じ投影・現在日・個人設定を使う。
+    /// 全画面表示は閲覧専用で、ゲーム進行・タイマー・CO入力を変更しない。
+    private func resultPanel(expanded: Bool) -> some View {
+        DiscussionResultPanel(
+            grid: DiscussionGridProjection(rows: viewModel.presentation.resultRows),
+            selectedDay: viewModel.currentDay,
+            zoomPercent: $resultZoom,
+            showsZoomControls: $showsResultZoomControls,
+            identifierPrefix: expanded ? "discussion.results.expanded" : "discussion.results",
+            onExpand: expanded ? nil : { showsExpandedResults = true }
+        )
     }
 
     /// 現在の役職と選択日を示す。フッターで役職を選んでも行の高さは変えない。
