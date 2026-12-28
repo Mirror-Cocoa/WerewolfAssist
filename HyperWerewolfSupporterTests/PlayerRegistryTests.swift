@@ -140,21 +140,44 @@ final class PlayerRegistryTests: XCTestCase {
         XCTAssertEqual(longLabels[subset[1].id]?.displayName, "あいうお")
     }
 
-    /// 旧名簿の同名・長い共通部分・片方が他方の名前の先頭となる場合も座席順で区別する。
+    /// 旧名簿の同名・長い共通部分・番号風の実名には座席番号を使用し、区別可能な短い名前には使用しない。
     func testDiscussionNamesFallbackToNonCollidingSeatNumbers() {
         let names = ["同名", "同名", "共通部分甲", "共通部分乙", "高", "高木", "#1", "#2"]
         let players = names.map { Player(id: UUID(), name: $0, death: nil) }
         let labels = PlayerNameDisplay.discussionNames(players)
         XCTAssertEqual(players.compactMap { labels[$0.id]?.prefix },
-                       ["#1", "#2", "#3", "#4", "#5", "高木", "#7", "#8"])
+                       ["#1", "#2", "#3", "#4", "高", "高木", "#7", "#8"])
         XCTAssertEqual(labels[players[0].id]?.seatNumber, "#1")
         XCTAssertEqual(labels[players[3].id]?.displayName, "#4")
+        XCTAssertNil(labels[players[4].id]?.seatNumber)
         XCTAssertNil(labels[players[5].id]?.seatNumber)
         XCTAssertEqual(Set(labels.values.map { $0.prefix }).count, players.count)
         XCTAssertEqual(Set(labels.values.map { $0.displayName }).count, players.count)
         let crowded = (1...16).map { Player(id: UUID(), name: "参加者の\($0)", death: nil) }
         let crowdedLabels = PlayerNameDisplay.discussionNames(crowded)
         XCTAssertEqual(crowded.compactMap { crowdedLabels[$0.id]?.seatNumber }, (1...16).map { "#\($0)" })
+    }
+
+    /// 短い名前の終端、4文字境界、完全同名を区別し、識別名を座席順に依存させない。
+    func testDiscussionNamesDistinguishFullNameAtPrefixBoundary() {
+        let names = ["恒河砂", "恒河沙", "恒河", "恒川沙", "あいうえ", "あいうえお", "同", "同", "同人"]
+        let players = names.map { Player(id: UUID(), name: $0, death: nil) }
+        let labels = PlayerNameDisplay.discussionNames(players)
+        XCTAssertEqual(players.compactMap { labels[$0.id]?.prefix },
+                       ["恒河砂", "恒河沙", "恒河", "恒川", "あいうえ", "#6", "#7", "#8", "同人"])
+        for index in [0, 1, 2, 3, 4, 8] {
+            XCTAssertNil(labels[players[index].id]?.seatNumber)
+        }
+        for index in [5, 6, 7] {
+            XCTAssertEqual(labels[players[index].id]?.seatNumber, "#\(index + 1)")
+        }
+        XCTAssertEqual(Set(labels.values.map { $0.prefix }).count, players.count)
+        XCTAssertEqual(Set(labels.values.map { $0.displayName }).count, players.count)
+
+        let reversed = PlayerNameDisplay.discussionNames(Array(players.reversed()))
+        for index in [0, 1, 2, 3, 4, 8] {
+            XCTAssertEqual(reversed[players[index].id]?.prefix, labels[players[index].id]?.prefix)
+        }
     }
 
     func testCompactNamesRespectCharactersAndEmoji() {

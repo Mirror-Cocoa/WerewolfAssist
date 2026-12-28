@@ -149,6 +149,33 @@ final class DiscussionInputTests: XCTestCase {
         XCTAssertFalse(DiscussionPresentation(session: session).seats[5].resultSummary.contains("高橋○(撤)"))
     }
 
+    /// 実機で確認された短い名前と類似名の組を再現し、盤面の判定・座席・結果表が番号なしで一致することを検証する。
+    func testShortFullNameRemainsIdentifiableInDiscussionPresentation() throws {
+        let session = try TestFixtures.session(names: ["まいける", "恒河沙", "恒河砂", "恒河", "恒川沙"])
+        let ids = session.state.players.map { $0.id }
+        let short = ids[3], long = ids[2], similar = ids[1], other = ids[4]
+        for id in [short, long, similar, other] {
+            XCTAssertTrue(session.recordCO(playerID: id, role: .fortune))
+        }
+        XCTAssertTrue(session.recordFortune(from: short, to: other, result: .white))
+        XCTAssertTrue(session.recordFortune(from: long, to: similar, result: .white))
+        XCTAssertTrue(session.recordFortune(from: similar, to: long, result: .black))
+        XCTAssertTrue(session.recordFortune(from: other, to: short, result: .white))
+
+        let presentation = DiscussionPresentation(session: session)
+        XCTAssertTrue(presentation.seats.allSatisfy { $0.seatNumber == nil })
+        XCTAssertEqual(presentation.seats.map { $0.name }, ["まいける", "恒河沙", "恒河砂", "恒河", "恒川沙"])
+        XCTAssertEqual(presentation.seats[4].resultSummary, "恒河○")
+        XCTAssertEqual(presentation.seats[1].resultSummary, "恒河砂○")
+        XCTAssertEqual(presentation.seats[2].resultSummary, "恒河沙●")
+        XCTAssertEqual(presentation.seats[3].resultSummary, "恒川○")
+        let shortRow = try XCTUnwrap(presentation.resultRows.first { $0.id == .claimant(.fortune, short) })
+        XCTAssertEqual(shortRow.title, "恒河")
+        XCTAssertEqual(shortRow.values[1], "恒川沙")
+        let otherRow = try XCTUnwrap(presentation.resultRows.first { $0.id == .claimant(.fortune, other) })
+        XCTAssertEqual(otherRow.values[1], "恒河")
+    }
+
     func testDayInputCancellationDuplicateAndGJConflictAreAtomic() throws {
         let session = try TestFixtures.session()
         let ids = session.state.players.map { $0.id }

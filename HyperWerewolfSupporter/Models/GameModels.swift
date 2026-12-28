@@ -397,6 +397,7 @@ enum PlayerNameDisplay {
     }
 
     /// 全座席の名前から最短の一意な先頭部分を求める。
+    /// 短い名前が他の名前の先頭と一致しても、名前の終端で区別できる場合はフルネームを使用する。
     /// 4文字以内で区別できない場合（完全同名・長い共通部分など）は固定の座席順による番号を使う。
     /// 死亡・CO・日付は参照しないため、対戦中に判定者の表記が変化しない。
     static func discussionNames(_ players: [Player]) -> [UUID: DiscussionName] {
@@ -408,8 +409,14 @@ enum PlayerNameDisplay {
             var candidate = ""
             for character in player.name.prefix(4) {
                 candidate.append(character)
-                if !reservedNumbers.contains(candidate),
-                   !players.contains(where: { $0.id != player.id && $0.name.hasPrefix(candidate) }) {
+                // フルネームまで到達した場合、より長い名前とは終端（結果記号の位置）で区別する。
+                // 他の人が同じフルネームを持つ場合や、同じ座席番号を使う場合は区別できない。
+                let reachesEnd = candidate == player.name
+                let conflicts = players.contains { other in
+                    guard other.id != player.id else { return false }
+                    return reachesEnd ? other.name == candidate : other.name.hasPrefix(candidate)
+                }
+                if !reservedNumbers.contains(candidate), !conflicts {
                     prefixes[player.id] = candidate
                     break
                 }
