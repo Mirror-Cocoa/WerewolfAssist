@@ -564,10 +564,8 @@ private struct COManagementPane: View {
                     Text("COを撤回する")
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(COActionButtonStyle())
                 .accessibilityIdentifier("co.withdraw.\(claim.role)")
             } else {
                 Button {
@@ -576,10 +574,8 @@ private struct COManagementPane: View {
                     Text("再COする")
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(COActionButtonStyle())
                 .accessibilityIdentifier("co.reactivate.\(claim.role)")
             }
             Button(role: .destructive) {
@@ -589,11 +585,8 @@ private struct COManagementPane: View {
                 Text("誤登録として削除する")
                     .lineLimit(nil)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.bordered)
-            .tint(.red)
+            .buttonStyle(COActionButtonStyle(destructive: true))
             .accessibilityIdentifier("co.delete.\(claim.role)")
 
             if let history = claim.history, !history.isEmpty {
@@ -619,5 +612,26 @@ private struct COManagementPane: View {
     /// モデルが操作を拒否した場合にのみ警告を出し、元の状態を表示する。
     private func applyChange(_ accepted: Bool) {
         if !accepted { showError = true }
+    }
+}
+
+/// CO管理の操作領域と背景の寸法を一致させ、ScrollView内でも余白を含む行全体を押せるようにする。
+private struct COActionButtonStyle: ButtonStyle {
+    var destructive = false
+
+    /// 標準のborderedスタイルに描画領域とヒット領域の決定を委ねず、同じ矩形に揃える。
+    /// 文字が折り返されても最小44ptのタップ領域と押下時の視覚フィードバックを維持する。
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundColor(destructive ? .red : .accentColor)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background(
+                destructive ? Color.red.opacity(0.15) : Color(uiColor: .tertiarySystemFill),
+                in: RoundedRectangle(cornerRadius: 16)
+            )
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.55 : 1)
     }
 }
