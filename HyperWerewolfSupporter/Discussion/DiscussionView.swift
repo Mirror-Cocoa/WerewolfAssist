@@ -8,6 +8,9 @@ struct DiscussionView: View {
     // 個人設定は対戦データから分離し、ゲーム終了や新規対戦でリセットしない。
     @AppStorage(DiscussionResultDisplaySettings.zoomKey)
     private var resultZoom = DiscussionResultDisplaySettings.defaultZoom
+    // AppRootViewのdefaultAppStorageを使い、本番とUIテストの設定を分離する。
+    @AppStorage(DiscussionTimerMode.storageKey)
+    private var timerMode = DiscussionTimerMode.defaultMode
 
     /// Safe Area 内の本体と役職フッターを別領域に配置する。
     /// CO管理はその全体に重ねるため、開閉しても背後の盤面や結果表が再配置されない。
@@ -40,6 +43,8 @@ struct DiscussionView: View {
             }
         }
         .background(Color.white)
+        .onAppear { viewModel.setTimerMode(timerMode) }
+        .onChange(of: timerMode) { mode in viewModel.setTimerMode(mode) }
         .sheet(isPresented: Binding(get: { viewModel.dayPicker != nil },
                                     set: { if !$0 { viewModel.cancelDayPicker() } })) {
             DiscussionDayPickerHost(viewModel: viewModel)
@@ -172,7 +177,7 @@ struct DiscussionView: View {
         .frame(minHeight: 44)
     }
 
-    /// 残り時間の表示、開始・一時停止・停止・時間調整を提供し、時間処理を ViewModel に委譲する。
+    /// 1行のままモード切替・開始・一時停止・停止を提供する。残り時間調整はカウントダウン時のみ表示する。
     private var timerControls: some View {
         HStack(spacing: 6) {
             Button(action: viewModel.toggleTimer) {
@@ -187,15 +192,41 @@ struct DiscussionView: View {
             }
             .accessibilityLabel("停止")
             .accessibilityIdentifier("discussion.timer.stop")
-            Stepper(value: Binding(get: { viewModel.timer.seconds },
-                                   set: { viewModel.setRemainingSeconds($0) }),
-                    in: 0...DiscussionCountdown.maximumSeconds) {
-                Text("残り " + viewModel.timer.text)
-                    .font(.system(size: 18, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.black)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .accessibilityLabel("残り時間 \(viewModel.timer.seconds)秒")
+            Button {
+                let mode = viewModel.timer.mode.other
+                timerMode = mode
+                viewModel.setTimerMode(mode)
+            } label: {
+                HStack(spacing: 3) {
+                    Text(viewModel.timer.shortText)
+                        .font(.system(size: 18, weight: .semibold, design: .monospaced))
+                        .foregroundColor(.black)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Image(systemName: "arrow.left.arrow.right")
+                        .font(.caption)
+                        .foregroundColor(.accentColor)
+                        .accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(viewModel.timer.mode.title)
+            .accessibilityValue("\(viewModel.timer.seconds)秒")
+            .accessibilityHint("タップで\(viewModel.timer.mode.other.title)に切り替え")
+            .accessibilityIdentifier("discussion.timer.mode")
+
+            if viewModel.timer.mode == .countdown {
+                Stepper(value: Binding(get: { viewModel.timer.seconds },
+                                       set: { viewModel.setRemainingSeconds($0) }),
+                        in: 0...DiscussionTimerState.maximumRemainingSeconds) {
+                    Text("残り時間調整")
+                }
+                .labelsHidden()
+                .fixedSize(horizontal: true, vertical: false)
+                .accessibilityLabel("残り時間調整")
+                .accessibilityIdentifier("discussion.timer.adjust")
             }
         }
         .buttonStyle(.bordered)

@@ -6,6 +6,7 @@ import Combine
 @MainActor
 struct DiscussionViewModelSmokeTests {
     /// モデルとViewModelの主要操作・可変結果表・タイマーを手動スモーク用に確認する。
+    /// 対戦画面の表示・操作とタイマーの回帰をCLIで確認する。
     static func main() {
         var registry = PlayerRegistry()
         for name in ["A", "B", "C", "D", "E", "F"] {
@@ -19,6 +20,8 @@ struct DiscussionViewModelSmokeTests {
         var now = Date(timeIntervalSince1970: 0)
         let model = DiscussionViewModel(session: session, now: { now })
         precondition(model.currentDay == 1 && model.presentation.seats.map { $0.id } == ids)
+        precondition(model.timer.mode == .elapsed && model.timer.seconds == 0 && !model.timer.isRunning)
+        model.setTimerMode(.countdown)
         precondition(model.timer.seconds == 240 && !model.timer.isRunning)
 
         // CO制限、結果操作の有効化、占いの対象判定。

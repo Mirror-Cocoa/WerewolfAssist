@@ -1,13 +1,22 @@
 import Foundation
 import Combine
 
+/// 画面の再描画に必要な時刻情報だけをまとめる。
 struct DiscussionTimerDisplay: Equatable {
+    let mode: DiscussionTimerMode
     let seconds: Int
     let isRunning: Bool
 
+    /// 1時間以上の経過は時:分:秒で表示し、600秒を超える時間も読み取れるようにする。
     var text: String {
-        String(format: "%02d:%02d", seconds / 60, seconds % 60)
+        if seconds >= 3600 {
+            return String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+        }
+        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
     }
+
+    /// モードを短く示し、狭い横幅でも計測値を表示する。
+    var shortText: String { (mode == .elapsed ? "経過 " : "残り ") + text }
 }
 
 struct DiscussionDayPickerPresentation {
@@ -33,16 +42,17 @@ final class DiscussionViewModel: ObservableObject {
     @Published private(set) var roleInput = DiscussionRoleInput()
     @Published private(set) var currentDay: Int
     @Published private(set) var dayPicker: DiscussionDayPickerPresentation? = nil
-    @Published private(set) var timer = DiscussionTimerDisplay(seconds: 240, isRunning: false)
+    @Published private(set) var timer = DiscussionTimerDisplay(mode: .defaultMode, seconds: 0, isRunning: false)
 
+    /// セッションとテスト可能な時計を保持し、個人設定は画面から同期する。
     init(session: GameSession, now: @escaping () -> Date = { Date() }) {
         self.session = session
         presentation = DiscussionPresentation(session: session)
         currentDay = session.state.currentDay
         timerController = DiscussionTimerController(now: now)
-        timerController.onUpdate = { [weak self] seconds, running in
+        timerController.onUpdate = { [weak self] mode, seconds, running in
             guard let self = self else { return }
-            let display = DiscussionTimerDisplay(seconds: seconds, isRunning: running)
+            let display = DiscussionTimerDisplay(mode: mode, seconds: seconds, isRunning: running)
             if self.timer != display { self.timer = display }
         }
         timerController.refresh()
@@ -166,12 +176,20 @@ final class DiscussionViewModel: ObservableObject {
         presentation = DiscussionPresentation(session: session)
     }
 
+    /// 計測の開始と一時停止を切り替える。
     func toggleTimer() { timerController.toggle() }
+    /// 現在の計測をリセットする。対戦・モード設定には触れない。
     func stopTimer() { timerController.stop() }
+    /// 保存済みの表示モードを同期する。日付と役職の入力状態には触れない。
+    func setTimerMode(_ mode: DiscussionTimerMode) { timerController.setMode(mode) }
+    /// カウントダウンだけの残り時間調整をタイマーに委譲する。
     func setRemainingSeconds(_ seconds: Int) { timerController.setRemainingSeconds(seconds) }
+    /// 可視状態への復帰で実時刻を反映する。
     func resumeDisplayUpdates() { timerController.resumeDisplayUpdates() }
+    /// 画面の表示更新だけを休止する。
     func suspendDisplayUpdates() { timerController.suspendDisplayUpdates() }
 
+    /// 終了時は計測と表示更新を停止し、未確定の日付入力を破棄する。
     func endGame() {
         timerController.stop()
         timerController.suspendDisplayUpdates()
