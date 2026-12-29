@@ -356,9 +356,7 @@ final class GameFlowUITests: XCTestCase {
         waitForValue("0秒", of: mode)
         tap(end)
         assertHittable(app.buttons["title.startGame"])
-        tap(app.buttons["title.startGame"])
-        tap(app.buttons["setup.next"])
-        assertHittable(app.buttons["discussion.end"])
+        startPreparedDiscussion(in: app)
         waitForLabel("残り時間", of: mode)
         waitForValue("240秒", of: mode)
         waitForLabel("開始", of: toggle)
@@ -525,6 +523,11 @@ final class GameFlowUITests: XCTestCase {
         waitForLabel("COを撤回する", of: withdraw)
         tap(withdraw)
         let reactivate = app.buttons["co.reactivate.fortune"]
+        // 撤回が反映されなければスクロールでは解決しない。状態の更新を先に検証する。
+        let withdrawn = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            reactivate.exists && !withdraw.exists
+        }, object: reactivate)
+        assertWaitCompleted(withdrawn, message: "CO撤回が反映され再COボタンに切り替わること")
         revealCOElement(reactivate, in: app)
         waitForLabel("再COする", of: reactivate)
         revealCOElement(note, in: app)
@@ -634,6 +637,13 @@ final class GameFlowUITests: XCTestCase {
     @MainActor
     private func launchPreparedDiscussion() throws -> XCUIApplication {
         let app = try launchIsolatedApp(fixture: .readySetup)
+        startPreparedDiscussion(in: app)
+        return app
+    }
+
+    /// 初回・再対戦で共通の通常画面遷移を通す。再対戦時はアプリを再起動せず個人設定を維持する。
+    @MainActor
+    private func startPreparedDiscussion(in app: XCUIApplication) {
         tap(app.buttons["title.startGame"])
         tap(app.buttons["regulation.next"])
         let next = app.buttons["setup.next"]
@@ -641,7 +651,6 @@ final class GameFlowUITests: XCTestCase {
         XCTAssertFalse(app.textFields["setup.input"].exists, "準備済みの初期配置で人数入力を出さないこと")
         tap(next)
         assertHittable(app.buttons["discussion.end"])
-        return app
     }
 
     /// 表示名とUUID付きの識別子を組み合わせて、対戦中の対象座席を特定する。
