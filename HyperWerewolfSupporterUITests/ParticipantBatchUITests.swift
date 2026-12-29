@@ -44,11 +44,8 @@ final class ParticipantBatchUITests: XCTestCase {
     func testFillEmptySeatsWithTemporaryPlayers() throws {
         let app = try launch(fixture: "markedRoster")
         tap(app.buttons["title.startGame"])
-        let input = app.textFields["setup.input"]
-        tap(input)
-        input.typeText("4")
-        tap(app.buttons["setup.confirmInput"])
-        waitFor(NSPredicate(format: "exists == false"), element: input)
+        tap(app.buttons["regulation.next"])
+        XCTAssertFalse(app.textFields["setup.input"].exists, "人数入力シートは使用しない")
         tap(app.buttons["setup.bulkAdd"])
         tap(app.buttons["batch.fillSeats"])
         tap(app.buttons["batch.save"])

@@ -248,13 +248,21 @@ struct PlayerRegistry: Codable {
 final class GameSession {
     private(set) var state: GameState
     private(set) var latestDay = 1
+    // 対戦の正本として配役とルールを保持し、参加者の個別役職を確定しない。
+    let regulation: VillageRegulation
 
-    init?(registry: PlayerRegistry, seatIDs: [UUID], seatCount: Int) {
-        guard (4...16).contains(seatCount), seatIDs.count == seatCount,
+    /// 確定済みレギュレーションと座席数を照合し、一致する場合だけ対戦を生成する。
+    /// 既存呼び出しでは人数に応じたおすすめ配役を使用する。
+    init?(registry: PlayerRegistry, seatIDs: [UUID], seatCount: Int,
+          regulation: VillageRegulation? = nil) {
+        guard VillageRegulation.supportedCounts.contains(seatCount), seatIDs.count == seatCount,
               Set(seatIDs).count == seatCount,
               let you = registry.youPlayerId, seatIDs.first == you else { return nil }
         let selected = seatIDs.compactMap { registry.player(id: $0) }
-        guard selected.count == seatCount else { return nil }
+        guard selected.count == seatCount,
+              let configuration = regulation ?? RegulationDraft(totalCount: seatCount).configuration,
+              configuration.totalCount == seatCount else { return nil }
+        self.regulation = configuration
 
         // 座席の順番が players の順番。対戦開始時は常に初期状態。
         state = GameState(players: selected.map {

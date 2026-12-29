@@ -1,6 +1,6 @@
 # 初期配置画面の SwiftUI / MVVM 移行
 
-> この文書は画面単位の移行当時の記録です。後続の [NavigationStack移行](navigation-swiftui.md) で UIKitの接続・遷移部分を置き換え、最低iOS 16に変更しました。最新の起動・画面遷移の説明はそちらを参照してください。
+> この文書は画面単位の移行当時の記録です。後続の [NavigationStack移行](navigation-swiftui.md) で UIKitの接続・遷移部分を置き換え、最低iOS 16に変更しました。さらに、人数入力は [レギュレーション設定](regulation-swiftui.md) の独立画面へ移動しました。最新の起動・画面遷移の説明はそちらを参照してください。
 
 ## 設計
 
@@ -14,7 +14,7 @@
 ## 維持するルール
 
 - 名簿が空 / 本人未指定 / 不正な人数の警告とタイトルへの戻り方。
-- 人数は4〜16。最初に一度だけ入力する。キャンセルは戻る。
+- 人数は4〜16。現在はレギュレーション設定で確定し、初期配置では再入力しない。戻ると配役を再編集できる。
 - 本人を必ず最初の座席に置き、解除不可。他の参加者は選択した順番で座席を割り当てる。解除すると後ろの席が詰まる。
 - 定員を超えて選択できない。定員に達した場合のみ「次へ」が有効。
 - 参加者追加は名簿に保存するが自動選択しない。空欄・重複は拒否する。
@@ -28,6 +28,7 @@ UIKitの入力アラートとナビゲーションは今回も残す。SwiftUI�
 
 ```sh
 swiftc HyperWerewolfSupporter/Models/GameModels.swift \
+  HyperWerewolfSupporter/Models/VillageRegulation.swift \
   HyperWerewolfSupporter/TableDrawUtil.swift \
   HyperWerewolfSupporter/PlayerSetup/PlayerSetupViewModel.swift \
   Tests/PlayerSetupSmokeTests.swift -o /tmp/werewolf-setup-tests
@@ -37,7 +38,7 @@ swiftc HyperWerewolfSupporter/Models/GameModels.swift \
 ## 実機・シミュレーター回帰確認
 
 - [ ] 名簿なし・本人未指定のときは従来どおり警告が出てタイトルに戻る。
-- [ ] 3人・17人・空欄・キャンセルで予定外の画面遷移を起こさない。4人・16人は入力可能。
+- [ ] レギュレーション設定で下限4人・上限16人を超える操作ができず、配役不一致時は次へ進めない。
 - [ ] 本人が最初（中央下）の座席に表示され、本人の行を押しても解除できない。
 - [ ] 登録順と異なる順番で選択して、盤面に同じ順で出る。選択解除・再選択で座席とチェックマークが一致する。
 - [ ] 人数不足では「次へ」が無効、指定人数で有効。定員超過を防ぎ、解除後には再び選択可能。

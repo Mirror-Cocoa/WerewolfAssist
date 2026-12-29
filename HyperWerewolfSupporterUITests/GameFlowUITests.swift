@@ -62,17 +62,15 @@ final class GameFlowUITests: XCTestCase {
         waitForValue("あなた", of: saved)
     }
 
-    /// 本人指定済みの名簿から、人数入力・座席選択・対戦開始・終了・名簿保持の主要遷移を実画面で検証する。
+    /// 本人指定済みの名簿から、レギュレーション設定・座席選択・対戦開始・終了・名簿保持の主要遷移を実画面で検証する。
     @MainActor
     func testSelectParticipantsAndCompleteGame() throws {
         let app = try launchIsolatedApp(fixture: .markedRoster)
         tap(app.buttons["title.startGame"])
-        let countField = app.textFields["setup.input"]
-        tap(countField)
-        countField.typeText("4")
-        waitForValue("4", of: countField)
-        tap(app.buttons["setup.confirmInput"])
-        waitForInputClosed(countField, in: app)
+        let count = app.staticTexts["regulation.total.count"]
+        waitForLabel("4人", of: count)
+        tap(app.buttons["regulation.next"])
+        XCTAssertFalse(app.textFields["setup.input"].exists, "初期配置では人数ダイアログを廃止する")
 
         let next = app.buttons["setup.next"]
         waitForEnabled(false, of: next)
@@ -94,6 +92,58 @@ final class GameFlowUITests: XCTestCase {
         tap(app.buttons["title.manageParticipants"])
         let saved = row(named: names[0], prefix: "participants.row.", listID: "participants.list", in: app)
         waitForValue("あなた", of: saved)
+    }
+
+    /// 卓人数と配役人数の不一致をUIで通知・制限し、配置から戻ってもカスタム設定を保持する。
+    @MainActor
+    func testRegulationCustomRosterAndBack() throws {
+        let app = try launchIsolatedApp(fixture: .markedRoster)
+        tap(app.buttons["title.startGame"])
+        let next = app.buttons["regulation.next"]
+        let total = app.staticTexts["regulation.total.count"]
+        let villager = app.staticTexts["regulation.role.villager.count"]
+        let difference = app.staticTexts["regulation.difference"]
+        let roleMinus = app.buttons["regulation.role.villager.minus"]
+        let rolePlus = app.buttons["regulation.role.villager.plus"]
+        let mode = app.staticTexts["regulation.mode"]
+        waitForLabel("4人", of: total)
+        waitForEnabled(false, of: rolePlus)
+        tap(app.buttons["regulation.total.plus"])
+        waitForLabel("5人", of: total)
+        waitForLabel("おすすめ配役", of: mode)
+        waitForLabel("3人", of: villager)
+
+        tap(roleMinus)
+        waitForLabel("カスタム配役", of: mode)
+        waitForLabel("空き1人", of: difference)
+        waitForEnabled(false, of: next)
+        tap(app.buttons["regulation.total.minus"])
+        waitForLabel("4人", of: total)
+        waitForLabel("2人", of: villager)
+        waitForEnabled(true, of: next)
+        tap(roleMinus)
+        tap(app.buttons["regulation.total.plus"])
+        waitForLabel("空き2人", of: difference)
+        tap(rolePlus)
+        tap(rolePlus)
+        waitForEnabled(true, of: next)
+        tap(app.buttons["regulation.total.minus"])
+        waitForLabel("過剰1人", of: difference)
+        waitForEnabled(false, of: rolePlus)
+        waitForEnabled(false, of: next)
+        tap(roleMinus)
+        tap(next)
+        let setupNext = app.buttons["setup.next"]
+        waitForEnabled(false, of: setupNext)
+        let back = app.navigationBars["初期配置"].buttons.matching(NSPredicate(
+            format: "identifier != %@", "setup.next"
+        )).firstMatch
+        tap(back)
+        waitForLabel("4人", of: total)
+        waitForLabel("カスタム配役", of: mode)
+        tap(app.buttons["regulation.resetRecommendation"])
+        waitForLabel("おすすめ配役", of: mode)
+        waitForEnabled(true, of: next)
     }
 
     /// 初期配置済みの独立した対戦で、縦画面の役職フッター・結果表・盤面の固定配置を検証する。
@@ -146,6 +196,7 @@ final class GameFlowUITests: XCTestCase {
         tap(app.buttons["discussion.end"])
         assertHittable(app.buttons["title.startGame"])
         tap(app.buttons["title.startGame"])
+        tap(app.buttons["regulation.next"])
         tap(app.buttons["setup.next"])
         assertHittable(app.buttons["discussion.end"])
         waitForValue(savedZoom, of: help)
@@ -156,6 +207,7 @@ final class GameFlowUITests: XCTestCase {
     func testResultTableFrozenHeaders() throws {
         let app = try launchIsolatedApp(fixture: .resultTable)
         tap(app.buttons["title.startGame"])
+        tap(app.buttons["regulation.next"])
         tap(app.buttons["setup.next"])
         assertHittable(app.buttons["discussion.end"])
 
@@ -555,6 +607,7 @@ final class GameFlowUITests: XCTestCase {
     private func launchPreparedDiscussion() throws -> XCUIApplication {
         let app = try launchIsolatedApp(fixture: .readySetup)
         tap(app.buttons["title.startGame"])
+        tap(app.buttons["regulation.next"])
         let next = app.buttons["setup.next"]
         waitForEnabled(true, of: next)
         XCTAssertFalse(app.textFields["setup.input"].exists, "準備済みの初期配置で人数入力を出さないこと")
