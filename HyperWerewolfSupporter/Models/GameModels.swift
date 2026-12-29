@@ -450,56 +450,108 @@ enum PlayerNameDisplay {
     }
 }
 
-// タイマーの通知回数に依存せず、終了予定時刻で残り時間を求める。
-// Date を引数にして、バックグラウンド相当の時間経過もテスト可能にする。
-struct DiscussionCountdown {
-    static let maximumSeconds = 600
-    private var remainingWhenPaused: TimeInterval
-    private var deadline: Date?
+/// 同じ経過時間を異なる形式で表示するための個人設定。対戦ごとの時間とは独立する。
+enum DiscussionTimerMode: String, CaseIterable {
+    case elapsed
+    case countdown
 
-    init(seconds: Int = 240) {
-        remainingWhenPaused = TimeInterval(min(max(0, seconds), Self.maximumSeconds))
+    static let storageKey = "discussion.timer.mode"
+    static let defaultMode: Self = .elapsed
+
+    /// 表示・VoiceOverで共通のモード名を返す。
+    var title: String { self == .elapsed ? "経過時間" : "残り時間" }
+
+    /// 現在のモードを失わず、切り替える先を求める。
+    var other: Self { self == .elapsed ? .countdown : .elapsed }
+}
+
+/// 描画タイマーの通知回数に依存せず、共通の経過時間とカウントダウンの目標時刻を管理する。
+/// Dateを引数に取り、バックグラウンド復帰やモード変更を再現可能にする。
+struct DiscussionTimerState {
+    static let maximumRemainingSeconds = 600
+    static let defaultCountdownSeconds = 240
+
+    private(set) var mode: DiscussionTimerMode
+    private var elapsedWhenPaused: TimeInterval = 0
+    private var runningSince: Date?
+    private var countdownLimit: TimeInterval
+
+    /// 初期モードとカウントダウンの残り時間を設定する。経過時間は常に0から開始する。
+    init(mode: DiscussionTimerMode = .defaultMode, seconds: Int = DiscussionTimerState.defaultCountdownSeconds) {
+        self.mode = mode
+        countdownLimit = TimeInterval(min(max(0, seconds), Self.maximumRemainingSeconds))
     }
 
-    var isRunning: Bool { deadline != nil }
+    /// 画面更新の有無によらず、計測中かどうかを表す。
+    var isRunning: Bool { runningSince != nil }
 
-    private func remainingTime(at now: Date) -> TimeInterval {
-        guard let deadline = deadline else { return remainingWhenPaused }
-        return min(TimeInterval(Self.maximumSeconds), max(0, deadline.timeIntervalSince(now)))
+    /// 稼働中は実時刻の差を加算する。カウントダウンは0秒に到達した時点で計測を止める。
+    private func elapsedTime(at now: Date) -> TimeInterval {
+        guard let runningSince else { return elapsedWhenPaused }
+        let elapsed = elapsedWhenPaused + max(0, now.timeIntervalSince(runningSince))
+        guard mode == .countdown else { return elapsed }
+        return min(elapsed, max(elapsedWhenPaused, countdownLimit))
     }
 
+    /// 経過時間は端数を切り捨て、1秒を実際に経過してから表示を増やす。
+    func elapsedSeconds(at now: Date) -> Int {
+        Int(elapsedTime(at: now))
+    }
+
+    /// カウントダウンは端数を切り上げ、残り1秒を早く0にしない。
     func remainingSeconds(at now: Date) -> Int {
-        return Int(ceil(remainingTime(at: now)))
+        Int(ceil(max(0, countdownLimit - elapsedTime(at: now))))
     }
 
+    /// 現在の表示モードに対応する整数秒を返す。
+    func displayedSeconds(at now: Date) -> Int {
+        mode == .elapsed ? elapsedSeconds(at: now) : remainingSeconds(at: now)
+    }
+
+    /// 停止中の経過時間から再開する。従来通り、残り時間が0のカウントダウンは開始しない。
     mutating func start(at now: Date) {
-        guard !isRunning, remainingWhenPaused > 0 else { return }
-        deadline = now.addingTimeInterval(remainingWhenPaused)
+        guard !isRunning, mode == .elapsed || remainingSeconds(at: now) > 0 else { return }
+        runningSince = now
     }
 
+    /// 小数秒を含めて経過時間を保存し、停止している間は加算しない。
     mutating func pause(at now: Date) {
-        remainingWhenPaused = remainingTime(at: now)
-        deadline = nil
+        elapsedWhenPaused = elapsedTime(at: now)
+        runningSince = nil
     }
 
+    /// 停止ボタンは計測をリセットする。カウントダウンでは従来の0秒停止を維持する。
     mutating func stop() {
-        remainingWhenPaused = 0
-        deadline = nil
+        elapsedWhenPaused = 0
+        runningSince = nil
+        if mode == .countdown { countdownLimit = 0 }
     }
 
+    /// カウントダウンの期限超過時、経過時間を期限に固定したうえで計測を停止する。
     mutating func expireIfNeeded(at now: Date) {
-        if isRunning && remainingTime(at: now) == 0 {
-            stop()
+        if mode == .countdown && isRunning && remainingSeconds(at: now) == 0 {
+            pause(at: now)
         }
     }
 
-    // ステッパーの変更は、動作中なら新しい残り時間から続行する。
+    /// モード変更時に同じ経過時間を保持する。既に期限切れならカウントダウンのみ停止する。
+    mutating func setMode(_ newMode: DiscussionTimerMode, at now: Date) {
+        expireIfNeeded(at: now)
+        guard newMode != mode else { return }
+        let wasRunning = isRunning
+        pause(at: now)
+        mode = newMode
+        if wasRunning { start(at: now) }
+    }
+
+    /// ステッパーで残り時間だけを変更する。計測済みの経過時間は上書きせず、期限を再計算する。
+    /// 600秒上限はこの操作の残り時間にのみ適用し、経過時間には適用しない。
     mutating func setRemainingSeconds(_ seconds: Int, at now: Date) {
+        guard mode == .countdown else { return }
         expireIfNeeded(at: now)
         let wasRunning = isRunning
-        remainingWhenPaused = TimeInterval(min(max(0, seconds), Self.maximumSeconds))
-        deadline = wasRunning && remainingWhenPaused > 0
-            ? now.addingTimeInterval(remainingWhenPaused) : nil
+        pause(at: now)
+        countdownLimit = elapsedWhenPaused + TimeInterval(min(max(0, seconds), Self.maximumRemainingSeconds))
+        if wasRunning { start(at: now) }
     }
 }
-

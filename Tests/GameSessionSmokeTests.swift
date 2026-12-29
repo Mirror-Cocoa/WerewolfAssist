@@ -124,10 +124,12 @@ struct GameSessionSmokeTests {
         print("GameSession smoke tests passed")
     }
 
+    /// 共通タイマーのカウントダウン動作をCLIでも確認する。
     private static func testCountdown() {
         let start = Date(timeIntervalSince1970: 1_000)
+        /// 実時間を進めずに指定の秒数を再現する。
         func time(_ offset: TimeInterval) -> Date { start.addingTimeInterval(offset) }
-        var timer = DiscussionCountdown(seconds: 240)
+        var timer = DiscussionTimerState(mode: .countdown, seconds: 240)
         precondition(timer.remainingSeconds(at: start) == 240)
         precondition(!timer.isRunning)
         timer.start(at: start)
@@ -308,12 +310,13 @@ struct GameSessionSmokeTests {
         precondition(replay.state.currentDay == 3)
     }
 
+    /// 背景復帰で残り時間を再計算する旧カウントダウンの回帰を確認する。
     private static func testDiscussionTimerController() {
         var now = Date(timeIntervalSince1970: 1000)
-        let timer = DiscussionTimerController(now: { now })
+        let timer = DiscussionTimerController(mode: .countdown, now: { now })
         var seconds = -1
         var running = false
-        timer.onUpdate = { remaining, active in
+        timer.onUpdate = { _, remaining, active in
             seconds = remaining
             running = active
         }
