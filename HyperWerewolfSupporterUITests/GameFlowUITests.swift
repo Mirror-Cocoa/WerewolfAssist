@@ -521,7 +521,7 @@ final class GameFlowUITests: XCTestCase {
         revealCOElement(withdraw, in: app)
         XCTAssertGreaterThanOrEqual(withdraw.frame.minY, seatFrame.maxY - 1)
         waitForLabel("COを撤回する", of: withdraw)
-        tap(withdraw)
+        tapCOAction(withdraw, in: app)
         let reactivate = app.buttons["co.reactivate.fortune"]
         // 撤回が反映されなければスクロールでは解決しない。状態の更新を先に検証する。
         let withdrawn = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -563,11 +563,13 @@ final class GameFlowUITests: XCTestCase {
         waitForValue("占い師 CO", of: seat)
     }
 
-    /// ペイン内のボタンをスクロールで表示し、操作できる状態を確認してからタップする。
+    /// ペイン内のボタン全体を表示し、実際の矩形の中央を押す。
+    /// 左寄せの文字がない余白でも操作できることを検証し、AXの推定activation pointに依存しない。
     @MainActor
     private func tapCOAction(_ button: XCUIElement, in app: XCUIApplication) {
         revealCOElement(button, in: app)
-        tap(button)
+        assertHittable(button)
+        button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
     /// 端末の幅に依存せず、ボタンや説明文の領域がスクロール領域と画面内に収まるまで探索する。
