@@ -8,15 +8,19 @@ struct PlayerSetupState {
     }
 
     var registry: PlayerRegistry
-    var seatCount: Int? = nil
+    var regulation: VillageRegulation?
+    /// 座席数は確定済みの村設定から導出し、二重管理しない。
+    var seatCount: Int? { regulation?.totalCount }
     // 今回の対戦だけの候補は、画面・対戦からは参照できるが永続名簿に保存しない。
     var temporaryPlayerIDs: Set<UUID> = []
     // 選択順が座席順。本人は必ず0番目。
     var selectedPlayerIDs: [UUID]
     var hasStarted = false
 
-    init(registry: PlayerRegistry) {
+    /// 確定済みのレギュレーションと名簿から、選択前の初期配置を構成する。
+    init(registry: PlayerRegistry, regulation: VillageRegulation? = nil) {
         self.registry = registry
+        self.regulation = regulation
         selectedPlayerIDs = registry.youPlayerId.map { [$0] } ?? []
     }
 
@@ -28,7 +32,7 @@ struct PlayerSetupState {
 
     // 選択状態から計算する派生状態。別々のフラグやラベルに値を保存しない。
     var canStart: Bool {
-        guard let count = seatCount, (4...16).contains(count),
+        guard let count = seatCount, VillageRegulation.supportedCounts.contains(count),
               !hasStarted, let you = registry.youPlayerId,
               selectedPlayerIDs.first == you,
               selectedPlayerIDs.count == count,
@@ -60,17 +64,19 @@ final class PlayerSetupViewModel: ObservableObject {
     @Published private(set) var state: PlayerSetupState
     private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    /// 名簿と確定済みの配役を受け取り、人数入力のない初期配置を準備する。
+    init(defaults: UserDefaults = .standard, regulation: VillageRegulation? = nil) {
         self.defaults = defaults
-        state = PlayerSetupState(registry: PlayerRegistry.load(from: defaults))
+        state = PlayerSetupState(registry: PlayerRegistry.load(from: defaults), regulation: regulation)
     }
 
+    /// 従来の人数指定APIではおすすめ配役を生成する。通常画面は確定済み配役を直接受け取る。
     @discardableResult
     func chooseSeatCount(_ count: Int) -> Bool {
-        guard state.requirement == .chooseCount, (4...16).contains(count),
-              !state.hasStarted else { return false }
+        guard state.requirement == .chooseCount, VillageRegulation.supportedCounts.contains(count),
+              !state.hasStarted, let configuration = RegulationDraft(totalCount: count).configuration else { return false }
         var updated = state
-        updated.seatCount = count
+        updated.regulation = configuration
         state = updated
         return true
     }
@@ -119,11 +125,12 @@ final class PlayerSetupViewModel: ObservableObject {
         return true
     }
 
+    /// レギュレーションを変更せず対戦セッションに渡し、二重開始を防ぐ。
     func startSession() -> GameSession? {
-        guard state.canStart, let count = state.seatCount,
+        guard state.canStart, let regulation = state.regulation,
               let session = GameSession(registry: state.registry,
                                         seatIDs: state.selectedPlayerIDs,
-                                        seatCount: count) else { return nil }
+                                        seatCount: regulation.totalCount, regulation: regulation) else { return nil }
         // 実際に生成できた時点で再実行を防ぐ。生成したセッションの参照だけを返す。
         var updated = state
         updated.hasStarted = true

@@ -1,6 +1,7 @@
 // NavigationStack の経路を文字列の segue ではなく型で表す。
 enum AppRoute: Hashable {
     case participants
+    case regulation
     case setup
     case discussion
 }
@@ -21,7 +22,7 @@ enum TitleRoute: String, CaseIterable, Hashable {
     /// タイトルの操作に対応する型付き遷移先を返す。Storyboard の文字列識別子には依存しない。
     var destination: AppRoute {
         switch self {
-        case .startGame: return .setup
+        case .startGame: return .regulation
         case .manageParticipants: return .participants
         }
     }

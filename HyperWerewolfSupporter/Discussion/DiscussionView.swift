@@ -547,6 +547,7 @@ private struct COManagementPane: View {
     }
 
     /// 役職ごとのCO状態、操作、宣言・撤回履歴を一つのカードとして表示する。
+    /// 横幅いっぱいのボタンは文字のない余白を含めてタップ対象にする。
     private func claimSection(_ claim: RoleCO) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
@@ -564,6 +565,7 @@ private struct COManagementPane: View {
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("co.withdraw.\(claim.role)")
@@ -575,6 +577,7 @@ private struct COManagementPane: View {
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("co.reactivate.\(claim.role)")
@@ -587,6 +590,7 @@ private struct COManagementPane: View {
                     .lineLimit(nil)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.bordered)
             .tint(.red)

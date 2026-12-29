@@ -13,6 +13,7 @@
 
 ```sh
 swiftc HyperWerewolfSupporter/Models/GameModels.swift \
+  HyperWerewolfSupporter/Models/VillageRegulation.swift \
   HyperWerewolfSupporter/Discussion/DiscussionPresentation.swift \
   HyperWerewolfSupporter/Discussion/DiscussionInteraction.swift \
   HyperWerewolfSupporter/Discussion/DiscussionTimerController.swift \

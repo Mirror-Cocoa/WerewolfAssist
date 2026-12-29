@@ -42,21 +42,29 @@ struct WerewolfAssistApp: App {
 struct AppRootView: View {
     @StateObject private var navigation = AppNavigationModel()
     let defaults: UserDefaults
+    @State private var registrationWarning: RegistrationWarning?
 
-    /// Router の状態と NavigationStack を Binding で同期し、型付きルートに対応する画面を構築する。
-    /// 議論画面には Router が保持する GameSession をそのまま渡す。
+    /// Routerの状態とNavigationStackを同期する。確定配役とGameSessionは複製せず対応する画面へ渡す。
     var body: some View {
         NavigationStack(path: Binding(get: { navigation.path },
                                       set: { navigation.updatePath($0) })) {
-            TitleView(onSelect: navigation.select)
+            TitleView(onSelect: selectTitleRoute)
                 .toolbar(.hidden, for: .navigationBar)
+                .alert(item: $registrationWarning) { warning in
+                    Alert(title: Text(warning.title), message: Text(warning.message), dismissButton: .default(Text("確認")))
+                }
                 .navigationDestination(for: AppRoute.self) { route in
                     switch route {
                     case .participants:
                         ParticipantRegistrationScreen(defaults: defaults)
+                    case .regulation:
+                        RegulationScreen(draft: Binding(get: { navigation.regulationDraft },
+                                                        set: { navigation.updateRegulation($0) }),
+                                         onNext: navigation.continueToSetup)
                     case .setup:
-                        PlayerSetupScreen(defaults: defaults, onStart: navigation.start,
-                                          onBack: navigation.returnToTitle)
+                        if let regulation = navigation.regulationDraft.configuration {
+                            PlayerSetupScreen(defaults: defaults, regulation: regulation, onStart: navigation.start)
+                        }
                     case .discussion:
                         if case .discussion(let session) = navigation.state {
                             DiscussionScreen(session: session, onEnd: navigation.returnToTitle)
@@ -64,6 +72,45 @@ struct AppRootView: View {
                     }
                 }
         }
+    }
+
+    /// 旧画面と同じ参加者・本人登録の前提を設定画面へ進む前に確認する。人数は名簿が対応範囲ならその人数、範囲外なら12人を初期案とする。
+    private func selectTitleRoute(_ route: TitleRoute) {
+        guard route == .startGame else {
+            navigation.select(route)
+            return
+        }
+        let registry = PlayerRegistry.load(from: defaults)
+        guard !registry.players.isEmpty else {
+            registrationWarning = .missingParticipants
+            return
+        }
+        guard registry.youPlayerId != nil else {
+            registrationWarning = .missingSelf
+            return
+        }
+        let count = registry.players.count
+        navigation.select(route, initialRegulationCount: VillageRegulation.supportedCounts.contains(count) ? count : 12)
+    }
+}
+
+/// 開始前に必要な名簿情報が不足する場合の警告。人数・配役設定のダイアログとは区別する。
+private enum RegistrationWarning: String, Identifiable {
+    case missingParticipants, missingSelf
+
+    /// アラートの種類を安定して識別する。
+    var id: String { rawValue }
+
+    /// 未登録の対象を見出しで区別する。
+    var title: String {
+        self == .missingParticipants ? "参加者が未登録です" : "「あなた」が未登録です"
+    }
+
+    /// 不足している情報の登録方法を案内する。
+    var message: String {
+        self == .missingParticipants
+            ? "「参加者を管理」から参加者を登録してください"
+            : "自分の名前を長押しし本人登録を行ってください"
     }
 }
 
@@ -105,9 +152,14 @@ enum UITestFixture: String, CaseIterable {
     @MainActor
     func prepareSetup(_ model: PlayerSetupViewModel) {
         guard self == .readySetup || self == .resultTable else { return }
-        guard model.chooseSeatCount(self == .resultTable ? 12 : 4) else {
-            preconditionFailure("UI テスト用の人数を設定できませんでした")
+        let count = self == .resultTable ? 12 : 4
+        if model.state.seatCount == nil {
+            guard model.chooseSeatCount(count) else {
+                preconditionFailure("UI テスト用の人数を設定できませんでした")
+            }
         }
+        // 設定画面で人数を変更した場合は、実際の選択操作を省略しない。
+        guard model.state.seatCount == count else { return }
         for player in model.state.registry.players.dropFirst() {
             guard model.togglePlayer(id: player.id) else {
                 preconditionFailure("UI テスト用の参加者を選択できませんでした")

@@ -19,6 +19,7 @@ UIKit のタイトル画面・初期配置画面・議論画面は変更しな�
 
 ```sh
 swiftc HyperWerewolfSupporter/Models/GameModels.swift \
+  HyperWerewolfSupporter/Models/VillageRegulation.swift \
   HyperWerewolfSupporter/ParticipantRegistration/ParticipantRegistrationViewModel.swift \
   Tests/ParticipantRegistrationSmokeTests.swift -o /tmp/werewolf-participant-tests
 /tmp/werewolf-participant-tests

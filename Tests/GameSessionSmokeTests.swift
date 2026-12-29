@@ -1,5 +1,5 @@
 // Run from the repository root on a Mac with Xcode/Swift installed:
-// swiftc HyperWerewolfSupporter/Models/GameModels.swift HyperWerewolfSupporter/Discussion/DiscussionPresentation.swift HyperWerewolfSupporter/Discussion/DiscussionInteraction.swift HyperWerewolfSupporter/Discussion/DiscussionTimerController.swift Tests/GameSessionSmokeTests.swift -o /tmp/werewolf-session-tests
+// swiftc HyperWerewolfSupporter/Models/GameModels.swift HyperWerewolfSupporter/Models/VillageRegulation.swift HyperWerewolfSupporter/Discussion/DiscussionPresentation.swift HyperWerewolfSupporter/Discussion/DiscussionInteraction.swift HyperWerewolfSupporter/Discussion/DiscussionTimerController.swift Tests/GameSessionSmokeTests.swift -o /tmp/werewolf-session-tests
 // /tmp/werewolf-session-tests
 import Foundation
 
