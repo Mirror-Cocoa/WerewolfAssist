@@ -262,8 +262,18 @@ final class GameFlowUITests: XCTestCase {
 
         // タイマーは秒数の厳密な計算ではなく、開始・一時停止・停止のUI操作を確認する。
         let toggle = app.buttons["discussion.timer.toggle"]
+        let mode = app.buttons["discussion.timer.mode"]
+        waitForLabel("経過時間", of: mode)
+        waitForValue("0秒", of: mode)
         waitForLabel("開始", of: toggle)
         tap(toggle)
+        waitForLabel("一時停止", of: toggle)
+        // 稼働中も表示形式だけを切り替え、計測を停止しない。
+        tap(mode)
+        waitForLabel("残り時間", of: mode)
+        waitForLabel("一時停止", of: toggle)
+        tap(mode)
+        waitForLabel("経過時間", of: mode)
         waitForLabel("一時停止", of: toggle)
 
         // 稼働中に横向きへ回転しても対戦とタイマーを維持し、広い領域では盤面と結果表を左右に並べる。
@@ -276,12 +286,30 @@ final class GameFlowUITests: XCTestCase {
         waitForLabel("一時停止", of: toggle)
         tap(app.buttons["discussion.timer.stop"])
         waitForLabel("開始", of: toggle)
+        waitForValue("0秒", of: mode)
 
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(waitForOrientation(in: app, landscape: false), "縦向きに戻れること")
         assertHittable(end)
         assertHittable(seat)
         waitForValue("占い師 CO", of: seat)
+
+        // 次の対戦へモード設定だけを引き継ぎ、計測値は新たに初期化する。
+        tap(mode)
+        waitForLabel("残り時間", of: mode)
+        waitForValue("240秒", of: mode)
+        tap(toggle)
+        waitForLabel("一時停止", of: toggle)
+        tap(app.buttons["discussion.timer.stop"])
+        waitForValue("0秒", of: mode)
+        tap(end)
+        assertHittable(app.buttons["title.startGame"])
+        tap(app.buttons["title.startGame"])
+        tap(app.buttons["setup.next"])
+        assertHittable(app.buttons["discussion.end"])
+        waitForLabel("残り時間", of: mode)
+        waitForValue("240秒", of: mode)
+        waitForLabel("開始", of: toggle)
     }
 
     /// 縦画面で机・結果表・役職フッターが共存し、役職変更や結果表スクロールで盤面を再配置しないこと。

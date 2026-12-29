@@ -181,12 +181,14 @@ final class DiscussionViewModelTests: XCTestCase {
         }
     }
 
+    /// 既存のカウントダウン期限処理、背景復帰、対戦終了時の片付けを確認する。
     func testTimerBackgroundResumeAndEndGame() async throws {
         try await MainActor.run {
             let session = try TestFixtures.session()
             var now = Date(timeIntervalSince1970: 0)
             let model = DiscussionViewModel(session: session, now: { now })
             defer { model.endGame() }
+            model.setTimerMode(.countdown)
             XCTAssertEqual(model.timer.seconds, 240)
             XCTAssertFalse(model.timer.isRunning)
             model.toggleTimer()
@@ -209,6 +211,43 @@ final class DiscussionViewModelTests: XCTestCase {
             model.endGame()
             XCTAssertEqual(model.timer.seconds, 0)
             XCTAssertNil(model.dayPicker)
+        }
+    }
+
+    /// 日付入力の確定・過去日閲覧・役職変更・背景復帰で経過時間が失われないことを確認する。
+    func testElapsedTimerIndependentOfGameProgress() async throws {
+        try await MainActor.run {
+            let session = try TestFixtures.session()
+            let start = Date(timeIntervalSince1970: 0)
+            var now = start
+            let model = DiscussionViewModel(session: session, now: { now })
+            defer { model.endGame() }
+            XCTAssertEqual(model.timer.mode, .elapsed)
+            XCTAssertEqual(model.timer.seconds, 0)
+            model.toggleTimer()
+            now = now.addingTimeInterval(25)
+            model.requestDay(2)
+            model.finishDayPicker([4])
+            model.finishDayPicker([1])
+            XCTAssertEqual(model.currentDay, 2)
+            model.requestDay(1)
+            model.selectRole(.spirit)
+            model.suspendDisplayUpdates()
+            now = now.addingTimeInterval(35)
+            model.resumeDisplayUpdates()
+            XCTAssertEqual(model.timer.seconds, 60)
+            XCTAssertTrue(model.timer.isRunning)
+            model.setTimerMode(.countdown)
+            XCTAssertEqual(model.timer.seconds, 180)
+            model.toggleTimer()
+            model.suspendDisplayUpdates()
+            now = now.addingTimeInterval(100)
+            model.resumeDisplayUpdates()
+            model.setTimerMode(.elapsed)
+            XCTAssertEqual(model.timer.seconds, 60)
+            XCTAssertFalse(model.timer.isRunning)
+            model.endGame()
+            XCTAssertEqual(model.timer.seconds, 0)
         }
     }
 }

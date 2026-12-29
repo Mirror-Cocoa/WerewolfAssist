@@ -14,7 +14,7 @@
 
 | レイヤー・役割 | 実体 | 担当すること |
 | --- | --- | --- |
-| Model / Domain | `PlayerRegistry`, `GameSession`, `GameState`, `DiscussionCountdown` | 名簿・永続化・対戦の状態・ルール・時間計算 |
+| Model / Domain | `PlayerRegistry`, `GameSession`, `GameState`, `DiscussionTimerState` | 名簿・永続化・対戦の状態・ルール・時間計算 |
 | Presentation / Input | `DiscussionPresentation`, `DiscussionRoleInput`, `DiscussionDayInput` | 表示用データの生成、ユーザー操作の解釈、複数段階の入力 |
 | ViewModel（参加者登録） | `ParticipantRegistrationViewModel` | 画面からの操作受付、Modelへの委譲、保存と状態通知 |
 | ViewModel（初期配置） | `PlayerSetupViewModel` / `PlayerSetupState` | 人数・名簿・選択順・GameSession生成、派生状態の公開 |
@@ -52,7 +52,7 @@ flowchart TD
     Session --> Presentation["DiscussionPresentation"]
     Presentation --> DiscussionVM
     DiscussionVM --> Timer["DiscussionTimerController"]
-    Timer --> Countdown["DiscussionCountdown"]
+    Timer --> Countdown["DiscussionTimerState"]
 ```
 
 ここでいうレイヤーは実際の責務を説明する区分であり、プロジェクト全体が厳密なClean ArchitectureやDDDを採用済みという意味ではない。主要画面のコンテンツとアプリ全体のナビゲーションを段階的にSwiftUIへ移行した構成。
@@ -119,7 +119,7 @@ DBでいう主キーと表示名を分ける考え方に近い。行番号や名
 | | struct | class |
 | --- | --- | --- |
 | 代入・引数渡し | 値のコピーという意味論 | 同じインスタンスへの参照を共有 |
-| 今回の例 | Player、GameState、PlayerRegistry、DiscussionCountdown | GameSession、ViewModel、TimerController |
+| 今回の例 | Player、GameState、PlayerRegistry、DiscussionTimerState | GameSession、ViewModel、TimerController |
 | 使いどころ | スナップショット、更新前後の状態、データ | 共有状態、ライフサイクル、監視対象 |
 | 注意点 | コピーの中に参照型が含まれると、その内部は共有しうる | 意図しない共有・循環参照・並行更新に注意 |
 
@@ -195,20 +195,20 @@ PresentationはModelから生成したスナップショットであって、別
 
 ### 時間計算と表示イベントを分離する
 
-以前はタイマー通知が止まると経過時間も止まる問題があった。今回の `DiscussionCountdown` は「何回Timerが発火したか」ではなく、終了予定時刻から残り時間を求める。
+以前はタイマー通知が止まると経過時間も止まる問題があった。#65で導入した `DiscussionTimerState` は「何回Timerが発火したか」ではなく、保存済みの経過時間と稼働開始時刻から経過時間・残り時間を求める。
 
 ```swift
-// 概念を示す簡略例（実装には開始/停止状態、上限、端数処理がある）
-let deadline = now.addingTimeInterval(240)
-let remaining = max(0, deadline.timeIntervalSince(now))
+// 概念を示す簡略例（実装には開始/停止状態、期限超過、上限、端数処理がある）
+let elapsed = elapsedWhenPaused + max(0, now.timeIntervalSince(runningSince))
+let remaining = max(0, countdownLimit - elapsed)
 ```
 
-- `DiscussionCountdown`: 時間の計算・開始・一時停止・停止。
+- `DiscussionTimerState`: 時間の計算・開始・一時停止・停止・表示モードの切替を1つの状態で扱う。
 - `DiscussionTimerController`: 表示更新を通知、Timerの管理。
-- UIKit側: Sceneのバックグラウンド移行・復帰を通知する。SwiftUIはViewModelが公開する残り秒数を表示する。
+- SwiftUI側: Sceneのバックグラウンド移行・復帰を通知する。ViewModelが公開する秒数を表示し、個人設定のモード選択をAppStorageに保存する。
 - `RunLoop.main.add(timer, forMode: .common)`: 通常モードだけでなくスクロール等で使うモードでも表示更新しやすくする。
 
-**バックグラウンドでTimerが必ず動き続ける設計ではない。** OSがプロセスを停止しても終了予定時刻を保持し、復帰したときに正しい残り時間を計算する。強制終了後のタイマー復元や期限到達時の通知・音は未実装。現在はwall clockの `Date` を使うため、端末時刻変更で影響を受けうる。厳密な経過時間にはmonotonic clock等も検討余地がある。
+**バックグラウンドでTimerが必ず動き続ける設計ではない。** OSがプロセスを一時停止しても稼働開始時刻と経過時間を保持し、復帰したときに正しい計測値を計算する。強制終了後のタイマー復元や期限到達時の通知・音は未実装。現在はwall clockの `Date` を使うため、端末時刻変更で影響を受けうる。厳密な経過時間にはmonotonic clock等も検討余地がある。
 
 ### 依存性の注入（DI: Dependency Injection）
 
@@ -216,7 +216,8 @@ let remaining = max(0, deadline.timeIntervalSince(now))
 
 ```swift
 // DiscussionTimerController.swift
-init(now: @escaping () -> Date = { Date() }) {
+init(mode: DiscussionTimerMode = .defaultMode, now: @escaping () -> Date = { Date() }) {
+    state = DiscussionTimerState(mode: mode)
     self.now = now
 }
 ```
