@@ -43,16 +43,11 @@ struct AppRootView: View {
     @StateObject private var navigation = AppNavigationModel()
     let defaults: UserDefaults
     @State private var registrationWarning: RegistrationWarning?
-    // 設定と初期配置の往復に限って編集中の割当・仮名を保持し、次の対戦には持ち越さない。
-    @State private var setupModel: PlayerSetupViewModel?
 
     /// Routerの状態とNavigationStackを同期する。確定配役とGameSessionは複製せず対応する画面へ渡す。
     var body: some View {
         NavigationStack(path: Binding(get: { navigation.path },
-                                      set: { path in
-                                          navigation.updatePath(path)
-                                          if navigation.path.isEmpty { setupModel = nil }
-                                      })) {
+                                      set: { navigation.updatePath($0) })) {
             TitleView(onSelect: selectTitleRoute)
                 .toolbar(.hidden, for: .navigationBar)
                 .alert(item: $registrationWarning) { warning in
@@ -67,41 +62,30 @@ struct AppRootView: View {
                                                         set: { navigation.updateRegulation($0) }),
                                          onNext: continueToSetup)
                     case .setup:
-                        if let setupModel {
+                        if let setupModel = navigation.setupModel {
                             PlayerSetupScreen(viewModel: setupModel, onStart: navigation.start)
                         }
                     case .discussion:
                         if case .discussion(let session) = navigation.state {
-                            DiscussionScreen(session: session, onEnd: {
-                                setupModel = nil
-                                navigation.returnToTitle()
-                            })
+                            DiscussionScreen(session: session, onEnd: navigation.returnToTitle)
                         }
                     }
                 }
         }
     }
 
-    /// レギュレーションを確定して初期配置へ進む。再編集から戻る場合は同じモデルで席数だけを調整する。
+    /// レギュレーションを確定する。配置モデルの寿命はRouterに任せ、テスト用の初期化も新規作成時だけ行う。
     private func continueToSetup() {
-        guard case .regulation(let draft) = navigation.state,
-              let regulation = draft.configuration else { return }
-        if let setupModel {
-            guard setupModel.updateRegulation(regulation) else { return }
-        } else {
-            let model = PlayerSetupViewModel(defaults: defaults, regulation: regulation)
+        navigation.continueToSetup(defaults: defaults) { model in
             #if DEBUG
             UITestFixture.current?.prepareSetup(model)
             #endif
-            setupModel = model
         }
-        navigation.continueToSetup()
     }
 
     /// 旧画面と同じ参加者・本人登録の前提を設定画面へ進む前に確認する。人数は名簿が対応範囲ならその人数、範囲外なら12人を初期案とする。
     private func selectTitleRoute(_ route: TitleRoute) {
         guard case .title = navigation.state else { return }
-        setupModel = nil
         guard route == .startGame else {
             navigation.select(route)
             return

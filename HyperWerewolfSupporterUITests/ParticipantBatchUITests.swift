@@ -96,24 +96,29 @@ final class ParticipantBatchUITests: XCTestCase {
         waitSeat("未配置", at: top)
         waitSeat("UI Bob", at: left)
 
-        tap(setupRow("UI Carol", in: app))
-        waitSeat("UI Carol", at: top)
+        // 名簿順とは異なる席順にして、復帰時の再自動配置でもテストが誤って成功しないようにする。
         tap(setupRow("UI Dave", in: app))
-        waitSeat("UI Dave", at: right)
+        waitSeat("UI Dave", at: top)
+        tap(setupRow("UI Carol", in: app))
+        waitSeat("UI Carol", at: right)
         waitFor(NSPredicate(format: "enabled == true"), element: next)
 
         let back = app.navigationBars["初期配置"].buttons.matching(NSPredicate(
             format: "identifier != %@", "setup.next"
         )).firstMatch
         tap(back)
+        waitFor(NSPredicate(format: "exists == false"), element: next)
         tap(app.buttons["regulation.next"])
-        waitSeat("UI Bob", at: left)
-        waitSeat("UI Carol", at: top)
-        waitSeat("UI Dave", at: right)
-        tap(next)
+        // 復帰後の画面が操作可能になるまで待ち、pop前の座席要素ではなく新しい階層を検索する。
+        waitFor(NSPredicate(format: "exists == true"), element: app.navigationBars["初期配置"])
+        let restoredNext = app.buttons["setup.next"]
+        waitSeat("UI Bob", at: seat(1, in: app))
+        waitSeat("UI Dave", at: seat(2, in: app))
+        waitSeat("UI Carol", at: seat(3, in: app))
+        tap(restoredNext)
 
         // 4人卓の本人は下、席2は左、席3は上、席4は右。表示順ではなく席順で引き継がれる。
-        let seated = ["UI Alice", "UI Bob", "UI Carol", "UI Dave"].map {
+        let seated = ["UI Alice", "UI Bob", "UI Dave", "UI Carol"].map {
             row($0, prefix: "discussion.seat.", in: app)
         }
         for player in seated {

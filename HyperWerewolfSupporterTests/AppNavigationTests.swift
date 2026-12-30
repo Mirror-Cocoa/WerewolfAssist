@@ -1,4 +1,5 @@
 import XCTest
+import Foundation
 @testable import HyperWerewolfSupporter
 
 final class AppNavigationTests: XCTestCase {
@@ -123,6 +124,57 @@ final class AppNavigationTests: XCTestCase {
             navigation.updatePath([.regulation])
             XCTAssertEqual(navigation.regulationDraft, draft)
             XCTAssertEqual(navigation.path, [.regulation])
+        }
+    }
+
+    /// 設定への往復で同じ配置モデルと任意の座席順・仮名を維持し、タイトル復帰だけで破棄する。
+    func testSetupModelSurvivesRegulationRoundTripAndResetsForNewGame() async throws {
+        try await MainActor.run {
+            try TestFixtures.withDefaults { defaults in
+                let registry = try TestFixtures.registry(names: ["自分", "A", "B"])
+                XCTAssertTrue(registry.save(to: defaults))
+                let navigation = AppNavigationModel()
+                var preparationCount = 0
+                navigation.select(.startGame, initialRegulationCount: 4)
+                navigation.continueToSetup(defaults: defaults) { _ in preparationCount += 1 }
+                let model = try XCTUnwrap(navigation.setupModel)
+                XCTAssertTrue(model.placePlayer(id: registry.players[2].id, at: 1))
+                XCTAssertTrue(model.placePlayer(id: registry.players[1].id, at: 3))
+                XCTAssertTrue(model.addParticipants(names: ["仮1"], saveToRegistry: false, selectForSeats: true))
+                let seats = model.state.seatPlayerIDs
+                let temporaryIDs = model.state.temporaryPlayerIDs
+                XCTAssertEqual(model.state.seatNames, ["自分", "B", "仮1", "A"])
+                XCTAssertTrue(model.state.canStart)
+
+                navigation.updatePath([.regulation])
+                XCTAssertTrue(navigation.setupModel === model)
+                var draft = navigation.regulationDraft
+                draft.allowsConsecutiveGuard.toggle()
+                navigation.updateRegulation(draft)
+                navigation.continueToSetup(defaults: defaults) { _ in preparationCount += 1 }
+                XCTAssertEqual(navigation.path, [.regulation, .setup])
+                XCTAssertTrue(navigation.setupModel === model)
+                XCTAssertEqual(model.state.seatPlayerIDs, seats)
+                XCTAssertEqual(model.state.temporaryPlayerIDs, temporaryIDs)
+                XCTAssertEqual(model.state.regulation, draft.configuration)
+                XCTAssertEqual(preparationCount, 1)
+
+                let session = try XCTUnwrap(model.startSession())
+                navigation.start(session)
+                XCTAssertEqual(session.state.players.map(\.name), ["自分", "B", "仮1", "A"])
+                XCTAssertEqual(navigation.path, [.regulation, .setup, .discussion])
+                navigation.returnToTitle()
+                XCTAssertNil(navigation.setupModel)
+                navigation.select(.startGame, initialRegulationCount: 4)
+                navigation.continueToSetup(defaults: defaults) { _ in preparationCount += 1 }
+                let newModel = try XCTUnwrap(navigation.setupModel)
+                XCTAssertFalse(newModel === model)
+                XCTAssertEqual(newModel.state.seatNames, ["自分", nil, nil, nil])
+                XCTAssertTrue(newModel.state.temporaryPlayerIDs.isEmpty)
+                XCTAssertEqual(preparationCount, 2)
+                navigation.updatePath([])
+                XCTAssertNil(navigation.setupModel)
+            }
         }
     }
 
