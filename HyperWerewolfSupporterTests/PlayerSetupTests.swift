@@ -41,6 +41,7 @@ final class PlayerSetupTests: XCTestCase {
         }
     }
 
+    /// 配置前の前提条件と未確定人数、不正な卓人数を拒否することを確認する。
     func testMissingParticipantsOrSelfAndInvalidSeatCount() async throws {
         try await MainActor.run {
             try TestFixtures.withDefaults { defaults in
@@ -71,6 +72,7 @@ final class PlayerSetupTests: XCTestCase {
         }
     }
 
+    /// 従来のタップによる先頭空席への配置、解除時の座席維持、開始可否の通知を確認する。
     func testSelectionOrderCapacityAndPublishedReadiness() async throws {
         try await MainActor.run {
             try TestFixtures.withDefaults { defaults in
@@ -97,14 +99,15 @@ final class PlayerSetupTests: XCTestCase {
                 XCTAssertTrue(model.togglePlayer(id: ids[4]))
                 XCTAssertFalse(model.state.canStart)
                 XCTAssertEqual(readiness.last, false)
-                XCTAssertEqual(model.state.seatNames, ["Carol", "Alice", "Dave", nil])
+                XCTAssertEqual(model.state.seatNames, ["Carol", nil, "Alice", "Dave"])
                 XCTAssertTrue(model.togglePlayer(id: ids[1]))
-                XCTAssertEqual(model.state.selectedPlayerIDs, [ids[2], ids[0], ids[3], ids[1]])
+                XCTAssertEqual(model.state.selectedPlayerIDs, [ids[2], ids[1], ids[0], ids[3]])
                 XCTAssertTrue(model.state.canStart)
             }
         }
     }
 
+    /// 追加した参加者を自動では配置せず、座席順の対戦生成を一度だけ許可することを確認する。
     func testAddParticipantDoesNotSelectAndSessionStartsOnlyOnce() async throws {
         try await MainActor.run {
             try TestFixtures.withDefaults { defaults in
@@ -144,6 +147,7 @@ final class PlayerSetupTests: XCTestCase {
         }
     }
 
+    /// 卓人数に満たない場合に座席数が維持され、開始が禁止されることを確認する。
     func testSixteenSeatsCannotStartWithOnlySixPlayers() async throws {
         try await MainActor.run {
             try TestFixtures.withDefaults { defaults in
@@ -158,6 +162,121 @@ final class PlayerSetupTests: XCTestCase {
                 XCTAssertEqual(model.state.selectedPlayerIDs.count, 6)
                 XCTAssertFalse(model.state.canStart)
                 XCTAssertNil(model.startSession())
+            }
+        }
+    }
+
+    /// 任意の空席・交換・置換・解除をUUIDで操作し、本人固定と不正操作時の原子的な拒否を確認する。
+    func testDirectPlacementSwapReplacementAndRemoval() async throws {
+        try await MainActor.run {
+            try TestFixtures.withDefaults { defaults in
+                let registry = try TestFixtures.registry(names: ["自分", "A", "B", "C", "D"])
+                XCTAssertTrue(registry.save(to: defaults))
+                let ids = registry.players.map(\.id)
+                let model = PlayerSetupViewModel(defaults: defaults)
+                XCTAssertTrue(model.chooseSeatCount(4))
+                XCTAssertTrue(model.placePlayer(id: ids[1], at: 3))
+                XCTAssertEqual(model.state.seatNames, ["自分", nil, nil, "A"])
+                XCTAssertFalse(model.state.canStart)
+                XCTAssertTrue(model.togglePlayer(id: ids[2]))
+                XCTAssertEqual(model.state.seatNames, ["自分", "B", nil, "A"])
+
+                // 本人の席、本人の移動、未登録ID、範囲外、未配置の解除は全て拒否。
+                let before = model.state.seatPlayerIDs
+                XCTAssertFalse(model.placePlayer(id: ids[1], at: 0))
+                XCTAssertFalse(model.placePlayer(id: ids[0], at: 2))
+                XCTAssertFalse(model.placePlayer(id: UUID(), at: 2))
+                XCTAssertFalse(model.placePlayer(id: ids[1], at: -1))
+                XCTAssertFalse(model.placePlayer(id: ids[1], at: 4))
+                XCTAssertFalse(model.removePlayerFromSeat(id: ids[0]))
+                XCTAssertFalse(model.removePlayerFromSeat(id: ids[4]))
+                XCTAssertEqual(model.state.seatPlayerIDs, before)
+
+                XCTAssertTrue(model.placePlayer(id: ids[1], at: 2))
+                XCTAssertEqual(model.state.seatNames, ["自分", "B", "A", nil])
+                XCTAssertTrue(model.placePlayer(id: ids[1], at: 1))
+                XCTAssertEqual(model.state.seatNames, ["自分", "A", "B", nil])
+                XCTAssertTrue(model.placePlayer(id: ids[1], at: 1))
+                XCTAssertTrue(model.placePlayer(id: ids[3], at: 1))
+                XCTAssertEqual(model.state.seatNames, ["自分", "C", "B", nil])
+                XCTAssertNil(model.state.seatIndex(for: ids[1]))
+                XCTAssertNotNil(model.state.registry.player(id: ids[1]))
+                XCTAssertTrue(model.removePlayerFromSeat(id: ids[2]))
+                XCTAssertEqual(model.state.seatNames, ["自分", "C", nil, nil])
+
+                XCTAssertTrue(model.placePlayer(id: ids[4], at: 3))
+                XCTAssertTrue(model.togglePlayer(id: ids[1]))
+                XCTAssertTrue(model.state.canStart)
+                XCTAssertEqual(model.state.seatNames, ["自分", "C", "A", "D"])
+                // 満席でも未配置の人で置換できるが、タップによる定員超過は拒否。
+                XCTAssertFalse(model.togglePlayer(id: ids[2]))
+                XCTAssertTrue(model.placePlayer(id: ids[2], at: 2))
+                XCTAssertEqual(model.state.seatNames, ["自分", "C", "B", "D"])
+                XCTAssertTrue(model.state.canStart)
+                let session = try XCTUnwrap(model.startSession())
+                XCTAssertEqual(session.state.players.map(\.id), [ids[0], ids[3], ids[2], ids[4]])
+                XCTAssertFalse(model.placePlayer(id: ids[2], at: 3))
+                XCTAssertFalse(model.removePlayerFromSeat(id: ids[3]))
+            }
+        }
+    }
+
+    /// 4〜16人の全卓人数で飛び飛びの座席を埋め、最終的な座席順でセッションを開始できることを確認する。
+    func testEverySupportedSeatCountUsesExplicitSeatOrder() async throws {
+        try await MainActor.run {
+            for count in VillageRegulation.supportedCounts {
+                try TestFixtures.withDefaults { defaults in
+                    let registry = try TestFixtures.registry(names: (1...17).map { "参加者\($0)" })
+                    XCTAssertTrue(registry.save(to: defaults))
+                    let ids = registry.players.map(\.id)
+                    let model = PlayerSetupViewModel(defaults: defaults)
+                    XCTAssertTrue(model.chooseSeatCount(count))
+                    for index in (1..<count).reversed() {
+                        XCTAssertTrue(model.placePlayer(id: ids[index], at: index))
+                        XCTAssertEqual(model.state.canStart, index == 1)
+                    }
+                    let session = try XCTUnwrap(model.startSession())
+                    XCTAssertEqual(session.state.players.map(\.id), Array(ids.prefix(count)))
+                }
+            }
+        }
+    }
+
+    /// 飛び飛びの空席だけを一括補充し、配役変更からの復帰時も仮名と既存の割当を維持する。
+    /// 減員で範囲外になった人は未配置に戻り、名簿から失われない。
+    func testBatchFillsGapsAndResizingKeepsCandidates() async throws {
+        try await MainActor.run {
+            try TestFixtures.withDefaults { defaults in
+                let registry = try TestFixtures.registry(names: ["自分", "A", "B"])
+                XCTAssertTrue(registry.save(to: defaults))
+                let ids = registry.players.map(\.id)
+                let model = PlayerSetupViewModel(defaults: defaults)
+                XCTAssertTrue(model.chooseSeatCount(6))
+                XCTAssertTrue(model.placePlayer(id: ids[1], at: 3))
+                XCTAssertTrue(model.placePlayer(id: ids[2], at: 5))
+                XCTAssertTrue(model.addParticipants(names: ["仮1", "仮2", "仮3"], saveToRegistry: false, selectForSeats: true))
+                XCTAssertEqual(model.state.seatNames, ["自分", "仮1", "仮2", "A", "仮3", "B"])
+                XCTAssertTrue(model.state.canStart)
+
+                let temporary = model.state.temporaryPlayerIDs
+                let four = try XCTUnwrap(RegulationDraft(totalCount: 4).configuration)
+                XCTAssertTrue(model.updateRegulation(four))
+                XCTAssertEqual(model.state.seatNames, ["自分", "仮1", "仮2", "A"])
+                XCTAssertEqual(model.state.returnedPlayerCount, 2)
+                XCTAssertEqual(model.state.temporaryPlayerIDs, temporary)
+                XCTAssertNil(model.state.seatIndex(for: ids[2]))
+                XCTAssertNotNil(model.state.registry.players.first { $0.name == "仮3" })
+                XCTAssertTrue(model.state.canStart)
+                XCTAssertEqual(PlayerRegistry.load(from: defaults).players.map(\.id), ids)
+
+                let six = try XCTUnwrap(RegulationDraft(totalCount: 6).configuration)
+                XCTAssertTrue(model.updateRegulation(six))
+                XCTAssertEqual(model.state.seatNames, ["自分", "仮1", "仮2", "A", nil, nil])
+                XCTAssertFalse(model.state.canStart)
+                XCTAssertTrue(model.togglePlayer(id: ids[2]))
+                XCTAssertTrue(model.togglePlayer(id: try XCTUnwrap(model.state.registry.players.first { $0.name == "仮3" }).id))
+                XCTAssertTrue(model.state.canStart)
+                XCTAssertEqual(model.state.seatNames, ["自分", "仮1", "仮2", "A", "B", "仮3"])
             }
         }
     }
@@ -211,4 +330,3 @@ final class PlayerSetupTests: XCTestCase {
     }
     #endif
 }
-
