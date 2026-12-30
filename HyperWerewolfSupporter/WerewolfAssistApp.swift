@@ -60,10 +60,10 @@ struct AppRootView: View {
                     case .regulation:
                         RegulationScreen(draft: Binding(get: { navigation.regulationDraft },
                                                         set: { navigation.updateRegulation($0) }),
-                                         onNext: navigation.continueToSetup)
+                                         onNext: continueToSetup)
                     case .setup:
-                        if let regulation = navigation.regulationDraft.configuration {
-                            PlayerSetupScreen(defaults: defaults, regulation: regulation, onStart: navigation.start)
+                        if let setupModel = navigation.setupModel {
+                            PlayerSetupScreen(viewModel: setupModel, onStart: navigation.start)
                         }
                     case .discussion:
                         if case .discussion(let session) = navigation.state {
@@ -74,8 +74,18 @@ struct AppRootView: View {
         }
     }
 
+    /// レギュレーションを確定する。配置モデルの寿命はRouterに任せ、テスト用の初期化も新規作成時だけ行う。
+    private func continueToSetup() {
+        navigation.continueToSetup(defaults: defaults) { model in
+            #if DEBUG
+            UITestFixture.current?.prepareSetup(model)
+            #endif
+        }
+    }
+
     /// 旧画面と同じ参加者・本人登録の前提を設定画面へ進む前に確認する。人数は名簿が対応範囲ならその人数、範囲外なら12人を初期案とする。
     private func selectTitleRoute(_ route: TitleRoute) {
+        guard case .title = navigation.state else { return }
         guard route == .startGame else {
             navigation.select(route)
             return

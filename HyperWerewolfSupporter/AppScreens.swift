@@ -42,25 +42,17 @@ struct ParticipantRegistrationScreen: View {
 
 @MainActor
 struct PlayerSetupScreen: View {
-    @StateObject private var viewModel: PlayerSetupViewModel
+    // 初期配置だけはレギュレーションとの往復で同じ編集状態を利用する。
+    @ObservedObject var viewModel: PlayerSetupViewModel
     let onStart: (GameSession) -> Void
 
     @State private var showParticipantInput = false
     @State private var showWarning = false
 
-    /// 初期配置には確定済みのレギュレーションを渡し、人数を再入力させない。
-    init(defaults: UserDefaults, regulation: VillageRegulation, onStart: @escaping (GameSession) -> Void) {
-        _viewModel = StateObject(wrappedValue: Self.makeViewModel(defaults: defaults, regulation: regulation))
+    /// 設定画面との往復で同じ編集中の配置を使用する。
+    init(viewModel: PlayerSetupViewModel, onStart: @escaping (GameSession) -> Void) {
+        self.viewModel = viewModel
         self.onStart = onStart
-    }
-
-    /// 画面の寿命に対応するViewModelを生成する。明示的なDebugテストの場合だけ座席選択を準備する。
-    private static func makeViewModel(defaults: UserDefaults, regulation: VillageRegulation) -> PlayerSetupViewModel {
-        let model = PlayerSetupViewModel(defaults: defaults, regulation: regulation)
-        #if DEBUG
-        UITestFixture.current?.prepareSetup(model)
-        #endif
-        return model
     }
 
     /// 参加者選択・追加・対戦開始を構成する。標準の戻る操作はレギュレーションの再編集へつながる。
