@@ -73,6 +73,37 @@ final class DiscussionViewModel: ObservableObject {
     /// 管理画面で選択できるCO。撤回済みも再CO・誤登録訂正の対象にする。
     func claims(for id: UUID) -> [RoleCO] { session.claims(for: id) }
 
+    /// 座席順で全員を表示する。死亡者も証言上の対象として残す。
+    var guardCandidates: [Player] { session.state.players }
+
+    /// 同名・長名の識別を盤面と同じ規約で表示する。
+    func guardCandidateName(_ id: UUID) -> String {
+        PlayerNameDisplay.discussionNames(session.state.players)[id]?.displayName ?? name(of: id)
+    }
+
+    /// 報告者の選択夜の記録を表示する。
+    func guardReport(from: UUID, nightDay: Int) -> GuardReport? {
+        session.guardReport(from: from, nightDay: nightDay)
+    }
+
+    /// 編集中・保存後の警告を同じ判定ロジックで表示する。
+    func guardWarnings(for report: GuardReport) -> [GuardWarning] {
+        session.guardWarnings(for: report)
+    }
+
+    /// 構造的な不正だけをエラーとする。
+    func guardReportError(_ report: GuardReport) -> String? {
+        session.guardReportError(report)
+    }
+
+    /// 保存成功時のみ盤面と結果表を更新する。
+    @discardableResult
+    func saveGuardReport(_ report: GuardReport) -> Bool {
+        guard deathDraft == nil, session.recordGuardReport(report) else { return false }
+        refreshPresentation()
+        return true
+    }
+
     /// 指定のCOを撤回して盤面と結果表を更新する。結果は削除しない。
     @discardableResult
     func withdrawCO(playerID: UUID, role: Role) -> Bool {

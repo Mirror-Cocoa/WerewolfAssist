@@ -104,7 +104,8 @@ final class DiscussionViewModelTests: XCTestCase {
             XCTAssertNil(model.deathDraft)
             let grid = DiscussionGridProjection(rows: model.presentation.resultRows, latestDay: model.presentation.latestDay)
             XCTAssertEqual(grid.rows.map { $0.id }, [.days, .roleHeader(.fortune),
-                .claimant(.fortune, ids[0]), .roleHeader(.spirit), .claimant(.spirit, ids[1]), .hang, .killed])
+                .claimant(.fortune, ids[0]), .roleHeader(.spirit), .claimant(.spirit, ids[1]),
+                .roleHeader(.hunter), .claimant(.hunter, ids[3]), .hang, .killed])
             XCTAssertEqual(grid.dayCount, 3)
             XCTAssertTrue(grid.rows.allSatisfy { $0.cells.reduce(0) { $0 + $1.span } == 7 })
             /// 行の意味と列からセルを参照し、CO人数に依存しない確認を行う。

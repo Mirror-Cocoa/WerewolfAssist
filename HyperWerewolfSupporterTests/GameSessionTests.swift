@@ -214,4 +214,65 @@ final class GameSessionTests: XCTestCase {
             XCTAssertTrue(next.state.spiritResults.isEmpty)
         }
     }
+
+    /// 矛盾する証言を保存し、死亡・連続ガード警告とCOの履歴を独立に扱う。
+    func testGuardReportWarningsAndCOHistory() throws {
+        let registry = try TestFixtures.registry()
+        let ids = registry.players.map(\.id)
+        var regulation = RegulationDraft(totalCount: ids.count)
+        regulation.allowsConsecutiveGuard = false
+        let session = try XCTUnwrap(GameSession(registry: registry, seatIDs: ids,
+                                                seatCount: ids.count,
+                                                regulation: regulation.configuration))
+        let a = ids[0], b = ids[1], target = ids[2], other = ids[3]
+        let first = GuardReport(from: a, nightDay: 1, claim: .protected(target), note: "理由", chips: ["怪しい"])
+        XCTAssertFalse(session.recordGuardReport(first))
+        XCTAssertTrue(session.recordCO(playerID: a, role: .hunter))
+        XCTAssertTrue(session.recordCO(playerID: b, role: .hunter))
+        XCTAssertTrue(session.recordGuardReport(first))
+        XCTAssertTrue(session.recordGuardReport(.init(from: b, nightDay: 1, claim: nil, note: "補足", chips: [])))
+        XCTAssertTrue(session.advanceDay(hanged: other, killed: [target]))
+        XCTAssertEqual(session.guardWarnings(for: first), [.targetDied])
+        let second = GuardReport(from: a, nightDay: 2, claim: .protected(target), note: "", chips: [])
+        XCTAssertEqual(Set(session.guardWarnings(for: second).map(\.rawValue)),
+                       Set([GuardWarning.deadTarget.rawValue, GuardWarning.consecutive.rawValue]))
+        XCTAssertTrue(session.recordGuardReport(second))
+        XCTAssertEqual(session.guardReport(from: a, nightDay: 1), first)
+        XCTAssertEqual(session.latestDay, 2)
+        XCTAssertEqual(session.player(id: target)?.death?.day, 2)
+        let presentation = DiscussionPresentation(session: session)
+        XCTAssertTrue(presentation.seats.first { $0.id == target }?.resultSummary.contains("2日狩") == true)
+        XCTAssertEqual(presentation.resultRows.first { $0.id == .claimant(.hunter, a) }?.values[4], "⚠")
+        XCTAssertTrue(session.withdrawCO(playerID: a, role: .hunter))
+        XCTAssertFalse(session.recordGuardReport(second))
+        XCTAssertEqual(session.guardReport(from: a, nightDay: 2), second)
+        XCTAssertTrue(session.recordCO(playerID: a, role: .hunter))
+        let selfClaim = GuardReport(from: a, nightDay: 2, claim: .protected(a), note: "", chips: [])
+        XCTAssertTrue(session.guardWarnings(for: selfClaim).contains(.selfGuard))
+        XCTAssertTrue(session.recordGuardReport(selfClaim))
+        XCTAssertTrue(session.deleteCO(playerID: a, role: .hunter))
+        XCTAssertNil(session.guardReport(from: a, nightDay: 1))
+        XCTAssertEqual(session.guardReport(from: b, nightDay: 1)?.note, "補足")
+    }
+
+    /// 旧GameStateは新しい配列キーが欠けていてもデコードできる。
+    func testGuardReportsDecodeLegacyState() throws {
+        let old = Data(#"{"players":[],"fortuneResults":[],"spiritResults":[],"roleCOs":[],"currentDay":1}"#.utf8)
+        let state = try JSONDecoder().decode(GameState.self, from: old)
+        XCTAssertNil(state.guardReports)
+    }
+
+    /// 未報告と明示的な護衛なしを区別し、空の記録は解除として扱う。
+    func testGuardReportValidationAndClear() throws {
+        let session = try TestFixtures.session()
+        let a = session.state.players[0].id
+        XCTAssertTrue(session.recordCO(playerID: a, role: .hunter))
+        XCTAssertFalse(session.recordGuardReport(.init(from: a, nightDay: 2, claim: .noGuard, note: "", chips: [])))
+        XCTAssertFalse(session.recordGuardReport(.init(from: a, nightDay: 1, claim: .protected(UUID()), note: "", chips: [])))
+        XCTAssertFalse(session.recordGuardReport(.init(from: a, nightDay: 1, claim: nil, note: String(repeating: "あ", count: 501), chips: [])))
+        XCTAssertTrue(session.recordGuardReport(.init(from: a, nightDay: 1, claim: .noGuard, note: "", chips: [])))
+        XCTAssertEqual(session.guardReport(from: a, nightDay: 1)?.claim, .noGuard)
+        XCTAssertTrue(session.recordGuardReport(.init(from: a, nightDay: 1, claim: nil, note: "", chips: [])))
+        XCTAssertNil(session.guardReport(from: a, nightDay: 1))
+    }
 }

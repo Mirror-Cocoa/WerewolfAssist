@@ -87,7 +87,7 @@ struct DiscussionViewModelSmokeTests {
 
         // 動的な行、最新日までの7論理列、結合セル。行IDから参照する。
         let grid = DiscussionGridProjection(rows: model.presentation.resultRows, latestDay: model.presentation.latestDay)
-        precondition(grid.rows.count == 10)
+        precondition(grid.rows.count == 12) // 狩人の見出しとCO者行も含む
         precondition(grid.rows.allSatisfy { $0.cells.reduce(0) { $0 + $1.span } == 7 })
         /// 画面上の行番号ではなく行IDでセルを取り出す。
         func cell(_ id: DiscussionResultRowID, _ column: Int) -> DiscussionGridCell? {

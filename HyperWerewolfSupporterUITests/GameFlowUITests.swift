@@ -300,6 +300,37 @@ final class GameFlowUITests: XCTestCase {
         try exerciseCOManagement(in: app, playerName: names[0], targetName: names[1])
     }
 
+    /// 狩人日記の入口・対象選択・保存・撤回後の閲覧を実際の画面で確認する。
+    @MainActor
+    func testHunterDiaryFromCOManagement() throws {
+        let app = try launchPreparedDiscussion()
+        let reporter = discussionSeat(named: names[0], in: app)
+        let target = discussionSeat(named: names[1], in: app)
+        tap(app.buttons["discussion.role.hunter"])
+        tap(reporter)
+        waitForValue("狩人 CO", of: reporter)
+        reporter.press(forDuration: 0.9)
+        let open = app.buttons["co.hunterDiary"]
+        let withdraw = app.buttons["co.withdraw.hunter"]
+        assertHittable(open)
+        XCTAssertLessThan(open.frame.minY, withdraw.frame.minY)
+        tap(open)
+        let candidate = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label == %@", "hunter.target.", names[1]
+        )).firstMatch
+        tap(candidate)
+        tap(app.buttons["hunter.save"])
+        tap(app.buttons["hunter.close"])
+        assertHittable(open)
+        tap(withdraw)
+        tap(open)
+        XCTAssertTrue(app.staticTexts["\(names[0])（撤回済み・閲覧専用）"].waitForExistence(timeout: uiWaitTimeout))
+        XCTAssertFalse(app.buttons["hunter.save"].exists)
+        tap(app.buttons["hunter.close"])
+        tap(app.buttons["co.done"])
+        waitForValue("1日狩(撤)", of: target)
+    }
+
     /// 吊りを先に保存し、翌朝の死亡なしを追記してから日付を進める。進行設定は再対戦にも引き継ぐ。
     @MainActor
     func testDayDeathRecordingAndAdvancePreference() throws {
