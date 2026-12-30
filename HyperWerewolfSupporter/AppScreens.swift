@@ -190,14 +190,15 @@ struct DiscussionScreen: View {
             .toolbar(.visible, for: .navigationBar)
             .navigationBarBackButtonHidden(true)
             .toolbar {
+                ToolbarItem(placement: .principal) { dayToolbar }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("終了") {
-                        guard !isEnding, coEditorID == nil else { return }
+                        guard !isEnding, !isEditingDiscussion else { return }
                         isEnding = true
                         viewModel.endGame()
                         onEnd()
                     }
-                    .disabled(coEditorID != nil)
+                    .disabled(isEditingDiscussion)
                     .accessibilityIdentifier("discussion.end")
                 }
             }
@@ -212,6 +213,50 @@ struct DiscussionScreen: View {
             .onChange(of: scenePhase) { phase in
                 syncDisplay(phase: phase)
             }
+    }
+
+    /// CO管理・死亡記録の編集と日付移動・終了が同時に発生しないようにする。
+    private var isEditingDiscussion: Bool { coEditorID != nil || viewModel.deathDraft != nil }
+
+    /// Day表示のタップで当日の記録を開き、−＋で表示日の移動・翌日準備を行う。
+    private var dayToolbar: some View {
+        HStack(spacing: 0) {
+            Button {
+                viewModel.beginDayDeaths()
+            } label: {
+                Text("Day \(viewModel.currentDay)")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Day \(viewModel.currentDay)")
+            .accessibilityHint("吊り・噛みの死亡記録を編集")
+            .accessibilityIdentifier("discussion.day")
+            Button {
+                viewModel.requestDay(viewModel.currentDay - 1)
+            } label: {
+                Image(systemName: "minus")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .disabled(viewModel.currentDay <= 1)
+            .accessibilityLabel("前の日")
+            .accessibilityIdentifier("discussion.day.minus")
+            Button {
+                viewModel.requestDay(viewModel.currentDay + 1)
+            } label: {
+                Image(systemName: "plus")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .disabled(viewModel.currentDay >= viewModel.lastSelectableDay)
+            .accessibilityLabel("次の日")
+            .accessibilityIdentifier("discussion.day.plus")
+        }
+        .buttonStyle(.plain)
+        .disabled(isEditingDiscussion)
     }
 
     /// 表示中かつ Scene が active の場合だけ、タイマーの表示更新を再開する。

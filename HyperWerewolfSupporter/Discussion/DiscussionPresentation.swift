@@ -84,7 +84,7 @@ struct DiscussionPresentation {
             return DiscussionSeatPresentation(id: player.id, name: seatName, seatNumber: seatNumber,
                                                roles: roles, withdrawnRoles: withdrawn,
                                                resultSummary: (fortuneEntries + spiritEntries).joined(separator: "/"),
-                                               deathCause: player.death?.cause)
+                                               deathCause: player.death.flatMap { $0.day <= session.latestDay ? $0.cause : nil })
         }
     }
 
@@ -131,23 +131,26 @@ struct DiscussionPresentation {
         }
 
         var hang = DiscussionResultRow(id: .hang, title: "吊")
-        for player in state.players {
-            if let death = player.death, death.cause == .hang {
-                hang.values[death.day * 2 - 1] = name(player.id)
-            }
-        }
-        rows.append(hang)
         var killed = DiscussionResultRow(id: .killed, title: "噛")
-        if session.latestDay > 1 {
-            for day in 2...session.latestDay {
-                let victims = state.players.filter { $0.death?.day == day && $0.death?.cause == .killed }
-                let column = day * 2 - 3
-                killed.values[column] = victims.first.map { name($0.id) } ?? "GJ"
-                if let second = victims.dropFirst().first {
+        // 最新日でも部分保存済みの記録を表示する。空欄と明示的な死亡なしを混同しない。
+        for day in 1...session.latestDay {
+            let record = session.dayDeaths(for: day)
+            let column = day * 2 - 1
+            switch record.hang {
+            case .unrecorded: break
+            case .noDeath: hang.values[column] = "なし"
+            case .player(let id): hang.values[column] = name(id)
+            }
+            if let victims = record.nightVictims {
+                // 表示順を座席順に統一し、選択順でセルが入れ替わらないようにする。
+                let ordered = state.players.filter { victims.contains($0.id) }
+                killed.values[column] = ordered.first.map { name($0.id) } ?? "GJ"
+                if let second = ordered.dropFirst().first {
                     killed.values[column + 1] = name(second.id)
                 }
             }
         }
+        rows.append(hang)
         rows.append(killed)
         return rows
     }

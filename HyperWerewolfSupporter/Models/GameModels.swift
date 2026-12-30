@@ -35,8 +35,13 @@ struct Player: Codable {
     let id: UUID
     var name: String
     var death: DeathInfo?
-    // 死活フラグ
+    // 死亡記録の有無。将来日を含むため、日付時点の生存判定にはisAlive(on:)を利用する。
     var isAlive: Bool { death == nil }
+
+    /// 夜間死亡を先に記録しても、実際の死亡日の前は生存として扱う。
+    func isAlive(on day: Int) -> Bool {
+        death.map { $0.day > day } ?? true
+    }
 }
 
 enum Role: Codable, Hashable {
@@ -244,10 +249,48 @@ struct PlayerRegistry: Codable {
     }
 }
 
+/// 昼の吊りは未記録・吊りなし・対象者を区別する。
+enum DayHangSelection: Equatable {
+    case unrecorded, noDeath, player(UUID)
+
+    /// 吊り対象がある場合のみUUIDを返す。
+    var playerID: UUID? {
+        if case .player(let id) = self { return id }
+        return nil
+    }
+}
+
+/// Day N の昼・夜の死亡記録。未記録の夜はnil、明示的な死亡なしは空配列。
+/// GameSessionへの確定前はこの値型を編集するだけなので、キャンセルで既存の記録を失わない。
+struct DayDeathDraft: Equatable {
+    let day: Int
+    var hang: DayHangSelection = .unrecorded
+    var nightVictims: [UUID]? = nil
+
+    /// どちらか片方だけでも記録できる。
+    var hasRecordedPart: Bool { hang != .unrecorded || nightVictims != nil }
+
+    /// 翌日へ進むには両方の記録が明示的に確定している必要がある。
+    var isComplete: Bool { hang != .unrecorded && nightVictims != nil }
+
+    /// 同じ昼夜の既存死亡を訂正する場合にだけ再選択可能なUUID。
+    var victimIDs: Set<UUID> {
+        Set((hang.playerID.map { [$0] } ?? []) + (nightVictims ?? []))
+    }
+}
+
+/// 最後に確定した日付進行の操作だけを個人設定に保存する。
+enum DayDeathPreferences {
+    static let advanceKey = "discussion.deaths.advanceAfterSave"
+    static let defaultAdvance = false
+}
+
 // 1対戦につき1インスタンス。画面間で参照を共有し、名簿とは独立させる。
 final class GameSession {
     private(set) var state: GameState
     private(set) var latestDay = 1
+    // 最新日未確定でも、昼と夜の記録をそれぞれ保持する。
+    private var deathRecords: [Int: DayDeathDraft] = [:]
     // 対戦の正本として配役とルールを保持し、参加者の個別役職を確定しない。
     let regulation: VillageRegulation
 
@@ -364,27 +407,90 @@ final class GameSession {
         return true
     }
 
-    /// 吊りと翌朝の死亡者をまとめて確定する。固定日数上限ではなく、生存者と現在日で進行可否を判断する。
+    /// 昼・夜ともにDay Nをキーにする。物理的な夜死亡日はDay N+1。
+    func dayDeaths(for day: Int) -> DayDeathDraft {
+        deathRecords[day] ?? DayDeathDraft(day: day)
+    }
+
+    /// 表示・進行集計で、指定日までに実際に死亡した参加者だけを除外する。
+    func alivePlayerIDs(on day: Int) -> [UUID] {
+        state.players.filter { $0.isAlive(on: day) }.map { $0.id }
+    }
+
+    /// 同日の既存死亡は訂正できるが、別日や別の死因の死亡情報を上書きしない。
+    func deathCandidates(for day: Int) -> [Player] {
+        guard (1...latestDay).contains(day) else { return [] }
+        let existing = dayDeaths(for: day).victimIDs
+        return state.players.filter { $0.isAlive || existing.contains($0.id) }
+    }
+
+    /// 最新日の翌日入力に進めるかを判断する。記録済みの同日死亡は候補に残すため、
+    /// 部分保存で最後の生存者を登録した直後でもその日の記録を完了できる。
+    var canPrepareNextDay: Bool { !deathCandidates(for: latestDay).isEmpty }
+
+    /// 確定前に不正な組合せ・進行・霊能済みの吊り訂正を検証し、失敗理由を表示に返す。
+    /// 既存の霊能結果は黙って変更しない。過去日の霊能結果がある場合は吊り先を変更不可。
+    func deathRecordingError(_ draft: DayDeathDraft, advance: Bool) -> String? {
+        guard (1...latestDay).contains(draft.day), state.currentDay == draft.day else {
+            return "表示日と記録日が一致しません。"
+        }
+        let previous = dayDeaths(for: draft.day)
+        guard draft.hasRecordedPart || previous.hasRecordedPart else { return "吊りまたは噛みを選択してください。" }
+        if advance {
+            guard draft.day == latestDay, canPrepareNextDay else { return "最新日だけ翌日に進めます。" }
+            guard draft.isComplete else { return "翌日に進む前に吊りと噛みを記録してください。" }
+        }
+        // 進行済みの日は未記録に戻さず、既存の記録同士を訂正する。
+        if draft.day < latestDay && !draft.isComplete {
+            return "進行済みの日は未記録に戻せません。"
+        }
+        let victims = draft.nightVictims ?? []
+        guard victims.count <= 2, Set(victims).count == victims.count else {
+            return "噛みは重複なしで2人まで選択できます。"
+        }
+        if let hanged = draft.hang.playerID, victims.contains(hanged) {
+            return "同じ参加者を吊りと噛みに指定できません。"
+        }
+        let eligible = Set(deathCandidates(for: draft.day).map { $0.id })
+        guard draft.victimIDs.isSubset(of: eligible) else { return "他の日の死亡者または不明な参加者は選べません。" }
+        if previous.hang != draft.hang,
+           state.spiritResults.contains(where: { $0.day == draft.day + 1 }) {
+            return "翌日の霊能結果があるため吊り先を変更できません。"
+        }
+        return nil
+    }
+
+    /// 選択された昼・夜をまとめて検証してから確定する。既存の別日の記録・CO・占いは変更しない。
+    /// 日付を進める指定がなければ、完了した記録でも表示日・最新日は維持する。
     @discardableResult
-    func advanceDay(hanged: UUID, killed: [UUID]) -> Bool {
-        guard state.currentDay == latestDay,
-              player(id: hanged)?.isAlive == true,
-              killed.count <= 2, Set(killed).count == killed.count,
-              !killed.contains(hanged),
-              killed.allSatisfy({ player(id: $0)?.isAlive == true }) else { return false }
-        let day = latestDay
+    func recordDeaths(_ draft: DayDeathDraft, advance: Bool) -> Bool {
+        guard deathRecordingError(draft, advance: advance) == nil else { return false }
+        let previous = dayDeaths(for: draft.day).victimIDs
         for index in state.players.indices {
             let id = state.players[index].id
-            if id == hanged {
-                state.players[index].death = DeathInfo(cause: .hang, day: day)
-            } else if killed.contains(id) {
-                state.players[index].death = DeathInfo(cause: .killed, day: day + 1)
+            if id == draft.hang.playerID {
+                state.players[index].death = DeathInfo(cause: .hang, day: draft.day)
+            } else if draft.nightVictims?.contains(id) == true {
+                state.players[index].death = DeathInfo(cause: .killed, day: draft.day + 1)
+            } else if previous.contains(id) {
+                state.players[index].death = nil
             }
         }
-        latestDay += 1
-        state.currentDay = latestDay
+        deathRecords[draft.day] = draft
+        if advance {
+            latestDay += 1
+            state.currentDay = latestDay
+        }
         return true
     }
+
+    /// 従来の一括進行API。既存のテスト・フィクスチャも部分記録と同じ検証を通す。
+    @discardableResult
+    func advanceDay(hanged: UUID, killed: [UUID]) -> Bool {
+        recordDeaths(DayDeathDraft(day: state.currentDay, hang: .player(hanged),
+                                   nightVictims: killed), advance: true)
+    }
+
 }
 
 // 画面の狭い箇所だけに使う省略名。名簿・ピッカー・モデルには元の名前を保持する。

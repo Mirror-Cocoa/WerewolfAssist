@@ -45,9 +45,9 @@ struct DiscussionView: View {
         .background(Color.white)
         .onAppear { viewModel.setTimerMode(timerMode) }
         .onChange(of: timerMode) { mode in viewModel.setTimerMode(mode) }
-        .sheet(isPresented: Binding(get: { viewModel.dayPicker != nil },
-                                    set: { if !$0 { viewModel.cancelDayPicker() } })) {
-            DiscussionDayPickerHost(viewModel: viewModel)
+        .sheet(isPresented: Binding(get: { viewModel.deathDraft != nil },
+                                    set: { if !$0 { viewModel.cancelDayDeaths() } })) {
+            DiscussionDayDeathsHost(viewModel: viewModel)
         }
     }
 
@@ -115,7 +115,7 @@ struct DiscussionView: View {
     /// 座席のゲーム状態を表示し、長押しで指定参加者のCO管理を開く。
     private var board: some View {
         DiscussionBoardView(viewModel: viewModel, onManageCO: { id in
-            guard viewModel.dayPicker == nil, !viewModel.claims(for: id).isEmpty else { return }
+            guard viewModel.deathDraft == nil, !viewModel.claims(for: id).isEmpty else { return }
             setCOEditor(id)
         })
     }
@@ -159,7 +159,7 @@ struct DiscussionView: View {
         )
     }
 
-    /// 現在の役職と選択日を示す。フッターで役職を選んでも行の高さは変えない。
+    /// 現在の役職だけを示す。日付操作はナビゲーションバーに移動した。
     private var statusControls: some View {
         HStack(spacing: 6) {
             Text(viewModel.roleInput.role == .none
@@ -171,8 +171,6 @@ struct DiscussionView: View {
                 .minimumScaleFactor(0.65)
                 .accessibilityIdentifier("discussion.mode")
                 .frame(maxWidth: .infinity, alignment: .leading)
-            calendarControls
-                .fixedSize(horizontal: true, vertical: false)
         }
         .frame(minHeight: 44)
     }
@@ -231,21 +229,6 @@ struct DiscussionView: View {
         }
         .buttonStyle(.bordered)
         .frame(minHeight: 44)
-    }
-
-    /// 表示対象の日付を選択する。吊り噛み入力中は日付の変更を無効にして入力の整合性を保つ。
-    private var calendarControls: some View {
-        Stepper(value: Binding(get: { viewModel.currentDay },
-                               set: { viewModel.requestDay($0) }), in: 1...viewModel.lastSelectableDay) {
-            HStack(spacing: 5) {
-                Image(systemName: "calendar")
-                Text("\(viewModel.currentDay)日目")
-                    .fontWeight(.semibold)
-            }
-            .foregroundColor(.black)
-        }
-        .disabled(viewModel.dayPicker != nil)
-        .accessibilityIdentifier("discussion.day")
     }
 
     /// 選択中の役職に応じたCO・結果入力を表示する。未選択でも同じ高さの領域を確保する。
@@ -379,103 +362,184 @@ private struct DiscussionRoleToolbar: View {
     }
 }
 
-// 1枚のシートを2段階で更新。2枚目を重ねて表示する必要がない。
+/// 今回の未確定値と個人設定を分離し、保存成功時だけ翌日進行の選択を保存する。
 @MainActor
-private struct DiscussionDayPickerHost: View {
+private struct DiscussionDayDeathsHost: View {
     @ObservedObject var viewModel: DiscussionViewModel
+    @AppStorage(DayDeathPreferences.advanceKey) private var savedAdvance = DayDeathPreferences.defaultAdvance
 
-    /// ViewModel の入力段階に合わせて吊り・噛みの入力 View を切り替える。段階が変わると選択状態を初期化する。
+    /// 1枚のシートで昼・夜の両方を編集する。キャンセルでモデルと個人設定を変更しない。
     var body: some View {
-        if let picker = viewModel.dayPicker {
-            DiscussionDayPickerView(picker: picker,
-                                    onConfirm: viewModel.finishDayPicker,
-                                    onCancel: viewModel.cancelDayPicker)
-                .id(picker.selectingKilled)
+        if let draft = viewModel.deathDraft {
+            let canAdvance = viewModel.canAdvanceDeaths(for: draft.day)
+            DiscussionDayDeathsView(initial: draft,
+                                    candidates: viewModel.deathCandidates(for: draft.day),
+                                    canAdvance: canAdvance,
+                                    initialAdvance: savedAdvance,
+                                    error: viewModel.deathRecordingError,
+                                    onSave: { value, advance in
+                                        guard viewModel.finishDayDeaths(value, advance: advance) else { return }
+                                        if canAdvance { savedAdvance = advance }
+                                    },
+                                    onCancel: viewModel.cancelDayDeaths)
         }
     }
 }
 
-private struct DiscussionDayPickerView: View {
-    let picker: DiscussionDayPickerPresentation
-    let onConfirm: ([Int]) -> Void
+/// UUID単位のチェック選択をまとめた画面。表示名や一覧のインデックスは永続状態にしない。
+@MainActor
+private struct DiscussionDayDeathsView: View {
+    let candidates: [Player]
+    let canAdvance: Bool
+    let error: (DayDeathDraft, Bool) -> String?
+    let onSave: (DayDeathDraft, Bool) -> Void
     let onCancel: () -> Void
-    @State private var first = 0
-    @State private var second = 0
-    @State private var showsSecond = false
+    @State private var draft: DayDeathDraft
+    @State private var advance: Bool
 
-    /// 2人目の候補は1人目の選択に応じて変わり、GJ・重複を防ぐ。
-    private var secondCandidates: [Int] { picker.secondVictimIndices(first: first) }
-
-    /// 追加した場合は実在する別の参加者を選んでから確定する。
-    private var canConfirm: Bool {
-        first > 0 && (!showsSecond || secondCandidates.contains(second))
+    /// 過去の日の編集では保存済みの設定を変更せず、今回の日付進行を無効にする。
+    init(initial: DayDeathDraft, candidates: [Player], canAdvance: Bool,
+         initialAdvance: Bool, error: @escaping (DayDeathDraft, Bool) -> String?,
+         onSave: @escaping (DayDeathDraft, Bool) -> Void, onCancel: @escaping () -> Void) {
+        self.candidates = candidates
+        self.canAdvance = canAdvance
+        self.error = error
+        self.onSave = onSave
+        self.onCancel = onCancel
+        _draft = State(initialValue: initial)
+        _advance = State(initialValue: canAdvance && initialAdvance)
     }
 
-    /// 最初は一晩1人の噛みだけを入力し、例外時に2人目の欄を追加・削除できる。
+    /// 吊り・噛みを1つの一覧で指定し、長い名前でも省略せずに選択できる。
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    choice(picker.selectingKilled ? "噛み対象" : "吊り対象",
-                           selection: $first, indices: Array(picker.choices.indices))
-                        .accessibilityIdentifier("dayPicker.first")
-                    if picker.selectingKilled {
-                        if showsSecond {
-                            choice("噛み対象 2", selection: $second, indices: [0] + secondCandidates)
-                                .accessibilityIdentifier("dayPicker.second")
-                            Button("2人目を削除", role: .destructive) {
-                                showsSecond = false
-                                second = 0
-                            }
-                            .accessibilityIdentifier("dayPicker.removeSecond")
-                        } else {
-                            Button {
-                                second = 0
-                                showsSecond = true
-                            } label: {
-                                Label("2人目を追加", systemImage: "plus.circle")
-                            }
-                            .disabled(secondCandidates.isEmpty)
-                            .accessibilityIdentifier("dayPicker.addSecond")
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Day \(draft.day) の吊り・翌朝（Day \(draft.day + 1)）の死亡を記録します。")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                    if canAdvance {
+                        Toggle("記録後に翌日へ進む", isOn: $advance)
+                            .accessibilityIdentifier("dayDeaths.advance")
+                    }
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("吊り").font(.headline)
+                            choice("未記録", selected: draft.hang == .unrecorded,
+                                   id: "dayDeaths.hang.unrecorded") { draft.hang = .unrecorded }
+                            choice("吊りなし", selected: draft.hang == .noDeath,
+                                   id: "dayDeaths.hang.none") { draft.hang = .noDeath }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("噛み（最大2人）").font(.headline)
+                            choice("未記録", selected: draft.nightVictims == nil,
+                                   id: "dayDeaths.night.unrecorded") { draft.nightVictims = nil }
+                            choice("死亡なし（GJ等）", selected: draft.nightVictims == [],
+                                   id: "dayDeaths.night.none") { draft.nightVictims = [] }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Divider()
+                    HStack {
+                        Text("参加者").frame(maxWidth: .infinity, alignment: .leading)
+                        Text("吊り").frame(width: 52)
+                        Text("噛み").frame(width: 52)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    ForEach(candidates, id: \.id) { player in
+                        HStack(spacing: 4) {
+                            Text(player.name)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            check("\(player.name) を吊り", selected: draft.hang.playerID == player.id,
+                                  id: "dayDeaths.hang.\(player.id)") {
+                                draft.hang = draft.hang.playerID == player.id ? .unrecorded : .player(player.id)
+                            }
+                            .disabled(draft.nightVictims?.contains(player.id) == true)
+                            check("\(player.name) を噛み", selected: draft.nightVictims?.contains(player.id) == true,
+                                  id: "dayDeaths.night.\(player.id)") { toggleNight(player.id) }
+                                .disabled(draft.hang.playerID == player.id ||
+                                          ((draft.nightVictims?.count ?? 0) >= 2 &&
+                                           draft.nightVictims?.contains(player.id) != true))
+                        }
+                        Divider()
+                    }
+                    if candidates.isEmpty {
+                        Text("選択可能な参加者がいません。").foregroundColor(.secondary)
+                    }
+                    Text("2人目の噛みは夜間に複数の死亡があった場合のみ選択してください。")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    if let message = error(draft, advance) {
+                        Text(message)
+                            .font(.footnote)
+                            .foregroundColor(.red)
+                            .accessibilityIdentifier("dayDeaths.error")
                     }
                 }
                 .padding()
             }
-            .onChange(of: first) { _ in
-                if secondCandidates.isEmpty { showsSecond = false }
-                if !secondCandidates.contains(second) { second = 0 }
-            }
-            .navigationTitle(picker.title)
+            .accessibilityIdentifier("dayDeaths.list")
+            .navigationTitle("Day \(draft.day) 死亡記録")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("キャンセル", action: onCancel)
-                        .accessibilityIdentifier("dayPicker.cancel")
+                        .accessibilityIdentifier("dayDeaths.cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(picker.selectingKilled ? "確定" : "次へ") {
-                        onConfirm(showsSecond ? [first, second] : [first])
-                    }
-                    .disabled(!canConfirm)
-                    .accessibilityIdentifier("dayPicker.confirm")
+                    Button("保存") { onSave(draft, advance) }
+                        .disabled(error(draft, advance) != nil)
+                        .accessibilityIdentifier("dayDeaths.save")
                 }
             }
         }
     }
 
-    /// 選択候補の元インデックスを保持して、モデルへそのまま渡せるメニューを構築する。
-    private func choice(_ title: String, selection: Binding<Int>, indices: [Int]) -> some View {
-        Picker(title, selection: selection) {
-            ForEach(indices, id: \.self) { index in
-                Text(picker.choices[index]).tag(index)
+    /// 選択状態を記号と読み上げで示す。文字・余白を含む行全体がタップ領域。
+    private func choice(_ title: String, selected: Bool, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: selected ? "checkmark.square.fill" : "square")
+                Text(title).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
             }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .pickerStyle(.menu)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(selected ? "選択済み" : "未選択")
+        .accessibilityIdentifier(id)
+    }
+
+    /// 参加者行の2列で独立したチェック領域を確保し、誤タップを抑える。
+    private func check(_ title: String, selected: Bool, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: selected ? "checkmark.square.fill" : "square")
+                .font(.title3)
+                .frame(width: 52, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(selected ? "選択済み" : "未選択")
+        .accessibilityIdentifier(id)
+    }
+
+    /// 最後の対象を外しただけでは死亡なしを確定しない。明示選択を要求する。
+    private func toggleNight(_ id: UUID) {
+        var selected = draft.nightVictims ?? []
+        if selected.contains(id) {
+            selected.removeAll { $0 == id }
+        } else {
+            guard selected.count < 2 else { return }
+            selected.append(id)
+        }
+        draft.nightVictims = selected.isEmpty ? nil : selected
     }
 }
-
 
 @MainActor
 private struct COManagementPane: View {
