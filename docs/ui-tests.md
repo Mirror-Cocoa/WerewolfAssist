@@ -14,6 +14,7 @@
 | `testPortraitDashboard` | 初期配置準備済み | 役職フッター・結果表のスクロール・座席位置 |
 | `testResultTableDisplaySettings` | 初期配置準備済み | ヘルプ・ピンチ・倍率保存 |
 | `testResultTableFrozenHeaders` | 12人・7日分・占霊各8CO | ネイティブのパン操作で結果セルの移動を確認し、日付行との同量の横移動・左端列の固定、占い→霊能→占いの固定見出し切り替えを座標で検証 |
+| `testDayDeathRecordingAndAdvancePreference` | 初期配置準備済み | 吊りだけ保存、噛み死亡なしを追加、翌日進行、過去日表示、キャンセル、進行設定の再対戦への保持 |
 | `testCOManagement` | 初期配置準備済み | CO、短押し/長押し/ドラッグ、撤回、結果保持、再CO、削除確認 |
 | `testTimerAndLandscapeDashboard` | 初期配置準備済み | CO登録 → タイマー開始・回転・右ペイン・一時停止・再開・停止・縦向き復帰 |
 

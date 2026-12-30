@@ -300,6 +300,64 @@ final class GameFlowUITests: XCTestCase {
         try exerciseCOManagement(in: app, playerName: names[0], targetName: names[1])
     }
 
+    /// 吊りを先に保存し、翌朝の死亡なしを追記してから日付を進める。進行設定は再対戦にも引き継ぐ。
+    @MainActor
+    func testDayDeathRecordingAndAdvancePreference() throws {
+        let app = try launchPreparedDiscussion()
+        let day = app.buttons["discussion.day"]
+        let save = app.buttons["dayDeaths.save"]
+        let cancel = app.buttons["dayDeaths.cancel"]
+        let advance = app.switches["dayDeaths.advance"]
+        let hang = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label == %@", "dayDeaths.hang.", "\(names[1]) を吊り"
+        )).firstMatch
+
+        waitForLabel("Day 1", of: day)
+        tap(app.buttons["discussion.day.plus"])
+        waitForValue("0", of: advance)
+        waitForEnabled(false, of: save)
+        tap(hang)
+        waitForValue("選択済み", of: hang)
+        tap(save)
+        assertHittable(day)
+        waitForLabel("Day 1", of: day)
+
+        tap(day)
+        waitForValue("選択済み", of: hang)
+        tap(app.buttons["dayDeaths.night.none"])
+        tap(advance)
+        waitForValue("1", of: advance)
+        tap(save)
+        assertHittable(day)
+        waitForLabel("Day 2", of: day)
+
+        tap(app.buttons["discussion.day.minus"])
+        waitForLabel("Day 1", of: day)
+        tap(day)
+        waitForValue("選択済み", of: hang)
+        waitForValue("選択済み", of: app.buttons["dayDeaths.night.none"])
+        XCTAssertFalse(advance.exists, "過去日の記録は翌日に進めないこと")
+        tap(cancel)
+        assertHittable(day)
+        tap(app.buttons["discussion.day.plus"])
+        waitForLabel("Day 2", of: day)
+
+        tap(day)
+        waitForValue("1", of: advance)
+        tap(advance)
+        tap(cancel)
+        assertHittable(day)
+        tap(day)
+        waitForValue("1", of: advance)
+        tap(cancel)
+        assertHittable(app.buttons["discussion.end"])
+        tap(app.buttons["discussion.end"])
+        startPreparedDiscussion(in: app)
+        tap(day)
+        waitForValue("1", of: advance)
+        tap(cancel)
+    }
+
     /// CO済みの対戦を実操作で用意し、タイマーの操作と縦横回転による対戦状態の保持を検証する。
     @MainActor
     func testTimerAndLandscapeDashboard() throws {

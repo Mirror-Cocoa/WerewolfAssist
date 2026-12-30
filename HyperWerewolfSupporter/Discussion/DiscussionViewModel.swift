@@ -19,29 +19,17 @@ struct DiscussionTimerDisplay: Equatable {
     var shortText: String { (mode == .elapsed ? "経過 " : "残り ") + text }
 }
 
-struct DiscussionDayPickerPresentation {
-    let selectingKilled: Bool
-    let choices: [String]
-    var title: String { selectingKilled ? "噛まれた人を選択" : "吊られた人を選択" }
-    /// 実際の参加者だけが2人目になれる。先に選んだ人とGJは候補に含めない。
-    func secondVictimIndices(first: Int) -> [Int] {
-        guard selectingKilled, first >= 2, choices.indices.contains(first) else { return [] }
-        return choices.indices.filter { $0 >= 2 && $0 != first }
-    }
-}
-
 // UIKit / SwiftUI に依存しない画面状態と操作の窓口。
 // 対戦データの正本は既存 GameSession、ルールは既存 Input に委譲する。
 @MainActor
 final class DiscussionViewModel: ObservableObject {
     private let session: GameSession
     private let timerController: DiscussionTimerController
-    private var dayInput = DiscussionDayInput()
 
     @Published private(set) var presentation: DiscussionPresentation
     @Published private(set) var roleInput = DiscussionRoleInput()
     @Published private(set) var currentDay: Int
-    @Published private(set) var dayPicker: DiscussionDayPickerPresentation? = nil
+    @Published private(set) var deathDraft: DayDeathDraft? = nil
     @Published private(set) var timer = DiscussionTimerDisplay(mode: .defaultMode, seconds: 0, isRunning: false)
 
     /// セッションとテスト可能な時計を保持し、個人設定は画面から同期する。
@@ -63,12 +51,12 @@ final class DiscussionViewModel: ObservableObject {
     var resultsEnabled: Bool { roleInput.resultsEnabled(in: session) }
 
     func selectRole(_ role: Role) {
-        guard dayPicker == nil, role != .none else { return }
+        guard deathDraft == nil, role != .none else { return }
         roleInput.selectRole(role)
     }
 
     func selectAction(_ action: DiscussionAction) {
-        guard dayPicker == nil, roleInput.role != .none,
+        guard deathDraft == nil, roleInput.role != .none,
               action == .co || (resultsEnabled && roleInput.resultActions.contains(action)) else { return }
         roleInput.selectAction(action)
     }
@@ -76,7 +64,7 @@ final class DiscussionViewModel: ObservableObject {
     @discardableResult
     /// 選択中の操作をモデルに委譲し、変更時のみ盤面を再生成する。
     func tapSeat(_ id: UUID) -> DiscussionRoleInput.TapOutcome {
-        guard dayPicker == nil else { return .ignored }
+        guard deathDraft == nil else { return .ignored }
         let outcome = roleInput.tap(playerID: id, in: session)
         if outcome == .updated { refreshPresentation() }
         return outcome
@@ -88,7 +76,7 @@ final class DiscussionViewModel: ObservableObject {
     /// 指定のCOを撤回して盤面と結果表を更新する。結果は削除しない。
     @discardableResult
     func withdrawCO(playerID: UUID, role: Role) -> Bool {
-        guard dayPicker == nil, session.withdrawCO(playerID: playerID, role: role) else { return false }
+        guard deathDraft == nil, session.withdrawCO(playerID: playerID, role: role) else { return false }
         refreshAfterCOChange()
         return true
     }
@@ -96,7 +84,7 @@ final class DiscussionViewModel: ObservableObject {
     /// 同じCOを再度有効にする。2役職の制約に反する場合は変更しない。
     @discardableResult
     func reactivateCO(playerID: UUID, role: Role) -> Bool {
-        guard dayPicker == nil,
+        guard deathDraft == nil,
               session.claims(for: playerID).contains(where: { $0.role == role && !$0.isActive }),
               session.recordCO(playerID: playerID, role: role) else { return false }
         refreshAfterCOChange()
@@ -106,7 +94,7 @@ final class DiscussionViewModel: ObservableObject {
     /// 確認済みの誤登録削除をモデルへ委譲し、その役職の結果だけを消す。
     @discardableResult
     func deleteCO(playerID: UUID, role: Role) -> Bool {
-        guard dayPicker == nil, session.deleteCO(playerID: playerID, role: role) else { return false }
+        guard deathDraft == nil, session.deleteCO(playerID: playerID, role: role) else { return false }
         refreshAfterCOChange()
         return true
     }
@@ -120,7 +108,7 @@ final class DiscussionViewModel: ObservableObject {
     }
 
     func canDrag(from id: UUID) -> Bool {
-        dayPicker == nil && roleInput.canStartFortune(from: id, in: session)
+        deathDraft == nil && roleInput.canStartFortune(from: id, in: session)
     }
 
     @discardableResult
@@ -131,46 +119,53 @@ final class DiscussionViewModel: ObservableObject {
         return true
     }
 
-    /// 生存者がいる場合のみ、最新日の次の1日を入力候補に含める。
+    /// 最新日を超える操作は確定済みの進行ではなく、次の日の記録画面を開く。
     var lastSelectableDay: Int {
-        session.latestDay + (session.state.players.contains { $0.isAlive } ? 1 : 0)
+        session.latestDay + (session.canPrepareNextDay ? 1 : 0)
     }
 
-    /// 過去日・最新日の選択と翌日への入力を区別し、確定前は表示日を変更しない。
+    /// 過去日・最新日の選択は表示日だけを変更し、最新日の+のみ入力を開く。
     func requestDay(_ day: Int) {
-        guard dayPicker == nil else { return }
-        switch dayInput.request(day: day, in: session) {
-        case .selected: currentDay = session.state.currentDay
-        case .showPicker: publishDayPicker()
-        case .ignored: break
-        }
-    }
-
-    /// 吊りは1欄、噛みは追加の有無に応じて1欄または2欄で確定する。
-    func finishDayPicker(_ rows: [Int]) {
-        guard let picker = dayPicker,
-              rows.count == 1 || (picker.selectingKilled && rows.count == 2) else { return }
-        switch dayInput.finish(selection: rows, in: session) {
-        case .showKilledPicker: publishDayPicker()
-        case .advanced:
-            refreshPresentation()
+        guard deathDraft == nil else { return }
+        if session.selectDay(day) {
             currentDay = session.state.currentDay
-            dayPicker = nil
-        case .cancelled: dayPicker = nil
+        } else if day == lastSelectableDay && day > session.latestDay && currentDay == session.latestDay {
+            beginDayDeaths()
         }
     }
 
-    func cancelDayPicker() {
-        dayInput.cancel()
-        dayPicker = nil
+    /// 日付を変えずに今日の記録、または表示中の過去日の訂正を開始する。
+    func beginDayDeaths() {
+        guard deathDraft == nil else { return }
+        deathDraft = session.dayDeaths(for: currentDay)
     }
 
-    private func publishDayPicker() {
-        dayPicker = DiscussionDayPickerPresentation(
-            selectingKilled: dayInput.selectingKilled,
-            choices: dayInput.choices.map { dayInput.title(for: $0, in: session) }
-        )
+    /// 既存の同日記録も含め、死亡記録の候補として選択可能な参加者を返す。
+    func deathCandidates(for day: Int) -> [Player] { session.deathCandidates(for: day) }
+
+    /// 過去日の訂正では進行の選択を表示しない。
+    func canAdvanceDeaths(for day: Int) -> Bool {
+        day == session.latestDay && session.canPrepareNextDay
     }
+
+    /// 画面に検証結果を提示し、保存時にも同じ検証をモデルで実行する。
+    func deathRecordingError(_ draft: DayDeathDraft, advance: Bool) -> String? {
+        session.deathRecordingError(draft, advance: advance)
+    }
+
+    /// 有効な入力だけ確定して表示を更新する。タイマー・他の入力データには影響させない。
+    @discardableResult
+    func finishDayDeaths(_ draft: DayDeathDraft, advance: Bool) -> Bool {
+        guard deathDraft?.day == draft.day,
+              session.recordDeaths(draft, advance: advance) else { return false }
+        refreshPresentation()
+        currentDay = session.state.currentDay
+        deathDraft = nil
+        return true
+    }
+
+    /// 今回の未確定入力を破棄する。既存の記録や個人設定は変更しない。
+    func cancelDayDeaths() { deathDraft = nil }
 
     private func refreshPresentation() {
         presentation = DiscussionPresentation(session: session)
@@ -193,6 +188,6 @@ final class DiscussionViewModel: ObservableObject {
     func endGame() {
         timerController.stop()
         timerController.suspendDisplayUpdates()
-        cancelDayPicker()
+        cancelDayDeaths()
     }
 }
