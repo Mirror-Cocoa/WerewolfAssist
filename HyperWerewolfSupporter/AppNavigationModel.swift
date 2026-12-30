@@ -1,4 +1,5 @@
 import Combine
+import Foundation
 
 // 画面遷移とレギュレーション・セッションを一つの状態として表し、不整合な組み合わせを防ぐ。
 enum AppNavigationState {
@@ -23,6 +24,9 @@ enum AppNavigationState {
 @MainActor
 final class AppNavigationModel: ObservableObject {
     @Published private(set) var state: AppNavigationState = .title
+
+    /// 同一対戦の設定と初期配置が共有する編集モデル。画面の再生成では破棄せず、タイトル復帰時に解放する。
+    private(set) var setupModel: PlayerSetupViewModel?
 
     /// 状態から導出した現在の画面経路。別の可変配列を持たず、不整合を防ぐ。
     var path: [AppRoute] { state.path }
@@ -55,9 +59,20 @@ final class AppNavigationModel: ObservableObject {
         state = .regulation(draft)
     }
 
-    /// 配役人数が一致する場合だけ初期配置へ遷移する。
-    func continueToSetup() {
-        guard case .regulation(let draft) = state, draft.configuration != nil else { return }
+    /// 配役人数が一致する場合だけ、同じ編集モデルを再利用して初期配置へ遷移する。
+    /// 新規モデルの準備は初回だけ行い、画面を戻っても割当・仮名・ドラッグのスコープを維持する。
+    func continueToSetup(defaults: UserDefaults = .standard,
+                         prepareNewModel: (PlayerSetupViewModel) -> Void = { _ in }) {
+        guard case .regulation(let draft) = state,
+              let regulation = draft.configuration else { return }
+        if let setupModel {
+            guard setupModel.updateRegulation(regulation) else { return }
+        } else {
+            let model = PlayerSetupViewModel(defaults: defaults, regulation: regulation)
+            prepareNewModel(model)
+            setupModel = model
+        }
+        // ナビゲーション先を公開する前にモデルを確定し、古いViewのクロージャからも同じ参照を取得できるようにする。
         state = .setup(draft)
     }
 
@@ -67,8 +82,9 @@ final class AppNavigationModel: ObservableObject {
         state = .discussion(session)
     }
 
-    /// タイトルへ戻り、編集中の設定や対戦セッションへの参照を手放す。参加者名簿は削除しない。
+    /// タイトルへ戻り、編集中の設定・配置・対戦セッションへの参照を手放す。参加者名簿は削除しない。
     func returnToTitle() {
+        setupModel = nil
         state = .title
     }
 

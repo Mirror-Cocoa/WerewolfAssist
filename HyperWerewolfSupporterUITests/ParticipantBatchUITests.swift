@@ -1,6 +1,6 @@
 import XCTest
 
-/// 一括追加だけを既存の対戦テストと独立して検証する。
+/// 一括追加と初期配置の操作を、議論画面の長い対戦テストから独立して検証する。
 final class ParticipantBatchUITests: XCTestCase {
     private let timeout: TimeInterval = 30
 
@@ -57,6 +57,114 @@ final class ParticipantBatchUITests: XCTestCase {
         XCTAssertFalse(row("仮1", prefix: "participants.row.", in: app).exists)
     }
 
+    /// 名前チップの任意配置、席移動、交換、未配置への戻し、タップ代替と配役設定からの復帰を実画面で検証する。
+    @MainActor
+    func testSeatDragPlacementAndReturnFromRegulation() throws {
+        let app = try launch(fixture: "markedRoster")
+        tap(app.buttons["title.startGame"])
+        tap(app.buttons["regulation.next"])
+        let next = app.buttons["setup.next"]
+        waitFor(NSPredicate(format: "enabled == false"), element: next)
+        let bob = setupRow("UI Bob", in: app)
+        let left = seat(1, in: app)
+        let top = seat(2, in: app)
+        let right = seat(3, in: app)
+
+        drag(bob, to: right)
+        waitSeat("UI Bob", at: right)
+        waitSeat("未配置", at: left)
+        drag(right, to: left)
+        waitSeat("UI Bob", at: left)
+        waitSeat("未配置", at: right)
+
+        // 未配置の参加者による置換では、もとの人が候補に残る。
+        drag(setupRow("UI Carol", in: app), to: left)
+        waitSeat("UI Carol", at: left)
+        drag(setupRow("UI Bob", in: app), to: top)
+        waitSeat("UI Bob", at: top)
+        drag(left, to: top)
+        waitSeat("UI Bob", at: left)
+        waitSeat("UI Carol", at: top)
+
+        // 本人固定席への無効ドロップと一覧への解除は、それ以外の席を変えない。
+        let fixed = seat(0, in: app)
+        drag(top, to: fixed)
+        waitSeat("UI Alice、あなた、固定席", at: fixed)
+        waitSeat("UI Carol", at: top)
+        let returnDrop = app.descendants(matching: .any).matching(identifier: "setup.returnDrop").firstMatch
+        drag(top, to: returnDrop)
+        waitSeat("未配置", at: top)
+        waitSeat("UI Bob", at: left)
+
+        // 名簿順とは異なる席順にして、復帰時の再自動配置でもテストが誤って成功しないようにする。
+        tap(setupRow("UI Dave", in: app))
+        waitSeat("UI Dave", at: top)
+        tap(setupRow("UI Carol", in: app))
+        waitSeat("UI Carol", at: right)
+        waitFor(NSPredicate(format: "enabled == true"), element: next)
+
+        let back = app.navigationBars["初期配置"].buttons.matching(NSPredicate(
+            format: "identifier != %@", "setup.next"
+        )).firstMatch
+        tap(back)
+        waitFor(NSPredicate(format: "exists == false"), element: next)
+        tap(app.buttons["regulation.next"])
+        // 復帰後の画面が操作可能になるまで待ち、pop前の座席要素ではなく新しい階層を検索する。
+        waitFor(NSPredicate(format: "exists == true"), element: app.navigationBars["初期配置"])
+        let restoredNext = app.buttons["setup.next"]
+        waitSeat("UI Bob", at: seat(1, in: app))
+        waitSeat("UI Dave", at: seat(2, in: app))
+        waitSeat("UI Carol", at: seat(3, in: app))
+        tap(restoredNext)
+
+        // 4人卓の本人は下、席2は左、席3は上、席4は右。表示順ではなく席順で引き継がれる。
+        let seated = ["UI Alice", "UI Bob", "UI Dave", "UI Carol"].map {
+            row($0, prefix: "discussion.seat.", in: app)
+        }
+        for player in seated {
+            waitFor(NSPredicate(format: "exists == true AND hittable == true"), element: player)
+        }
+        XCTAssertLessThan(seated[1].frame.midX, seated[0].frame.midX)
+        XCTAssertLessThan(seated[2].frame.midY, seated[0].frame.midY)
+        XCTAssertGreaterThan(seated[3].frame.midX, seated[0].frame.midX)
+        tap(app.buttons["discussion.end"])
+    }
+
+    /// 候補チップがスクロール領域外の場合は、同じUUID付き行が操作可能になるまで探索する。
+    @MainActor
+    private func setupRow(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        let element = row(name, prefix: "setup.row.", in: app)
+        let list = app.descendants(matching: .any).matching(identifier: "setup.list").firstMatch
+        waitFor(NSPredicate(format: "exists == true"), element: list)
+        for _ in 0..<4 where !element.exists || !element.isHittable { list.swipeUp() }
+        for _ in 0..<4 where !element.exists || !element.isHittable { list.swipeDown() }
+        waitFor(NSPredicate(format: "exists == true AND hittable == true"), element: element)
+        return element
+    }
+
+    /// 座席番号は固定のアクセシビリティ識別子で取得する。名前が変わっても検索対象は同じ座席とする。
+    @MainActor
+    private func seat(_ index: Int, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "setup.seat.\(index)").firstMatch
+    }
+
+    /// ドロップ処理の非同期なモデル更新を待ち、表示された参加者名で成功を判定する。
+    @MainActor
+    private func waitSeat(_ value: String, at seat: XCUIElement,
+                          file: StaticString = #filePath, line: UInt = #line) {
+        waitFor(NSPredicate(format: "exists == true AND value == %@", value), element: seat, file: file, line: line)
+    }
+
+    /// ネイティブのドラッグ認識を通し、実際のドロップ先の中心で指を離す。
+    @MainActor
+    private func drag(_ source: XCUIElement, to target: XCUIElement,
+                      file: StaticString = #filePath, line: UInt = #line) {
+        let ready = NSPredicate(format: "exists == true AND hittable == true")
+        waitFor(ready, element: source, file: file, line: line)
+        waitFor(ready, element: target, file: file, line: line)
+        source.press(forDuration: 1, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.3)
+    }
+
     /// テスト専用の名簿で独立して起動し、Releaseでは実際の名簿を変更しない。
     @MainActor
     private func launch(fixture: String) throws -> XCUIApplication {
@@ -94,11 +202,11 @@ final class ParticipantBatchUITests: XCTestCase {
         let result = XCTWaiter().wait(for: [expectation], timeout: timeout)
         guard result != .completed else { return }
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        screenshot.name = "一括登録の画面待機失敗"
+        screenshot.name = "参加者・初期配置の画面待機失敗"
         screenshot.lifetime = .keepAlways
         add(screenshot)
         let hierarchy = XCTAttachment(string: XCUIApplication().debugDescription)
-        hierarchy.name = "一括登録のアクセシビリティ階層"
+        hierarchy.name = "参加者・初期配置のアクセシビリティ階層"
         hierarchy.lifetime = .keepAlways
         add(hierarchy)
         XCTAssertEqual(result, .completed, "UI状態を確認: \(element)", file: file, line: line)
