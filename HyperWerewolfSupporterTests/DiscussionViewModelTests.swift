@@ -27,7 +27,8 @@ final class DiscussionViewModelTests: XCTestCase {
         }
     }
 
-    func testDayPickerCancellationPreservesGameAndBlocksOtherInputs() async throws {
+    /// 部分保存・キャンセル・入力中の他操作の抑止を確認する。
+    func testDayRecordingCancellationPreservesGameAndBlocksOtherInputs() async throws {
         try await MainActor.run {
             let session = try TestFixtures.session()
             let ids = session.state.players.map { $0.id }
@@ -37,26 +38,30 @@ final class DiscussionViewModelTests: XCTestCase {
             model.selectAction(.black)
             XCTAssertEqual(model.tapSeat(ids[1]), .ignored)
             model.requestDay(2)
-            XCTAssertEqual(model.dayPicker?.selectingKilled, false)
-            model.cancelDayPicker()
-            XCTAssertEqual(model.currentDay, 1)
-            XCTAssertNil(model.dayPicker)
-            model.requestDay(2)
-            model.finishDayPicker([4])
-            XCTAssertEqual(model.dayPicker?.selectingKilled, true)
-            XCTAssertEqual(model.dayPicker?.secondVictimIndices(first: 1), [])
-            XCTAssertFalse(model.dayPicker?.secondVictimIndices(first: 2).contains(2) ?? true)
-            XCTAssertEqual(model.dayPicker?.choices.contains("D"), false)
+            XCTAssertEqual(model.deathDraft?.day, 1)
             XCTAssertEqual(model.tapSeat(ids[1]), .ignored)
-            model.cancelDayPicker()
-            XCTAssertEqual(model.currentDay, 1)
+            model.cancelDayDeaths()
+            XCTAssertNil(model.deathDraft)
             XCTAssertTrue(session.state.players.allSatisfy { $0.isAlive })
-            model.requestDay(2)
-            model.finishDayPicker([4])
-            model.finishDayPicker([6, 6])
+
+            model.beginDayDeaths()
+            var draft = try XCTUnwrap(model.deathDraft)
+            draft.hang = .player(ids[3])
+            XCTAssertTrue(model.finishDayDeaths(draft, advance: false))
             XCTAssertEqual(model.currentDay, 1)
-            XCTAssertNil(model.dayPicker)
-            XCTAssertTrue(session.state.players.allSatisfy { $0.isAlive })
+            XCTAssertNil(model.deathDraft)
+            XCTAssertEqual(session.player(id: ids[3])?.death?.cause, .hang)
+
+            model.beginDayDeaths()
+            draft = try XCTUnwrap(model.deathDraft)
+            XCTAssertEqual(draft.hang, .player(ids[3]))
+            draft.nightVictims = [ids[5], ids[5]]
+            XCTAssertFalse(model.finishDayDeaths(draft, advance: true))
+            XCTAssertNotNil(model.deathDraft, "不正な入力では画面を閉じない")
+            model.cancelDayDeaths()
+            XCTAssertEqual(session.dayDeaths(for: 1).hang, .player(ids[3]))
+            XCTAssertNil(session.dayDeaths(for: 1).nightVictims)
+            XCTAssertEqual(model.currentDay, 1)
         }
     }
 
@@ -74,8 +79,7 @@ final class DiscussionViewModelTests: XCTestCase {
             XCTAssertEqual(model.tapSeat(ids[1]), .updated)
             model.selectAction(.black)
             model.requestDay(2)
-            model.finishDayPicker([4])
-            model.finishDayPicker([1])
+            XCTAssertTrue(model.finishDayDeaths(DayDeathDraft(day: 1, hang: .player(ids[3]), nightVictims: []), advance: true))
             XCTAssertEqual(model.currentDay, 2)
             XCTAssertEqual(session.player(id: ids[3])?.death?.cause, .hang)
             XCTAssertEqual(model.tapSeat(ids[1]), .updated)
@@ -86,8 +90,7 @@ final class DiscussionViewModelTests: XCTestCase {
             model.selectRole(.hunter)
             XCTAssertEqual(model.tapSeat(ids[3]), .updated)
             model.requestDay(3)
-            model.finishDayPicker([5])
-            model.finishDayPicker([4, 5])
+            XCTAssertTrue(model.finishDayDeaths(DayDeathDraft(day: 2, hang: .player(ids[5]), nightVictims: [ids[2], ids[4]]), advance: true))
             XCTAssertEqual(model.currentDay, 3)
             for index in [2, 4] { XCTAssertEqual(session.player(id: ids[index])?.death?.cause, .killed) }
             model.requestDay(1)
@@ -98,7 +101,7 @@ final class DiscussionViewModelTests: XCTestCase {
             model.requestDay(2)
             model.requestDay(3)
             XCTAssertEqual(model.currentDay, 3)
-            XCTAssertNil(model.dayPicker)
+            XCTAssertNil(model.deathDraft)
             let grid = DiscussionGridProjection(rows: model.presentation.resultRows, latestDay: model.presentation.latestDay)
             XCTAssertEqual(grid.rows.map { $0.id }, [.days, .roleHeader(.fortune),
                 .claimant(.fortune, ids[0]), .roleHeader(.spirit), .claimant(.spirit, ids[1]), .hang, .killed])
@@ -161,7 +164,7 @@ final class DiscussionViewModelTests: XCTestCase {
     }
 
     /// 最後の現役COを撤回すると結果モードが解除され、日付選択中の管理操作は拒否される。
-    func testWithdrawalDisablesLastClaimantAndBlocksWhileDayPickerIsOpen() async throws {
+    func testWithdrawalDisablesLastClaimantAndBlocksWhileDayRecordingIsOpen() async throws {
         try await MainActor.run {
             let session = try TestFixtures.session()
             let id = try XCTUnwrap(session.state.players.first?.id)
@@ -172,7 +175,7 @@ final class DiscussionViewModelTests: XCTestCase {
             model.requestDay(2)
             XCTAssertFalse(model.withdrawCO(playerID: id, role: .fortune))
             XCTAssertFalse(model.deleteCO(playerID: id, role: .fortune))
-            model.cancelDayPicker()
+            model.cancelDayDeaths()
             XCTAssertTrue(model.withdrawCO(playerID: id, role: .fortune))
             XCTAssertFalse(model.resultsEnabled)
             XCTAssertEqual(model.roleInput.action, .co)
@@ -210,7 +213,7 @@ final class DiscussionViewModelTests: XCTestCase {
             model.requestDay(2)
             model.endGame()
             XCTAssertEqual(model.timer.seconds, 0)
-            XCTAssertNil(model.dayPicker)
+            XCTAssertNil(model.deathDraft)
         }
     }
 
@@ -218,6 +221,7 @@ final class DiscussionViewModelTests: XCTestCase {
     func testElapsedTimerIndependentOfGameProgress() async throws {
         try await MainActor.run {
             let session = try TestFixtures.session()
+            let ids = session.state.players.map { $0.id }
             let start = Date(timeIntervalSince1970: 0)
             var now = start
             let model = DiscussionViewModel(session: session, now: { now })
@@ -227,8 +231,7 @@ final class DiscussionViewModelTests: XCTestCase {
             model.toggleTimer()
             now = now.addingTimeInterval(25)
             model.requestDay(2)
-            model.finishDayPicker([4])
-            model.finishDayPicker([1])
+            XCTAssertTrue(model.finishDayDeaths(DayDeathDraft(day: 1, hang: .player(ids[3]), nightVictims: []), advance: true))
             XCTAssertEqual(model.currentDay, 2)
             model.requestDay(1)
             model.selectRole(.spirit)

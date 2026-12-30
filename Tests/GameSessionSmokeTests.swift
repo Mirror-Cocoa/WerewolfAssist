@@ -219,44 +219,29 @@ struct GameSessionSmokeTests {
         input.selectAction(.melt) // 霊能で溶けは選択できない
         precondition(input.action == .white)
 
-        var days = DiscussionDayInput()
-        func row(_ choice: DiscussionDayInput.Choice) -> Int {
-            guard let index = days.choices.firstIndex(of: choice) else { fatalError("missing choice") }
-            return index
-        }
-        precondition(days.request(day: 2, in: session) == .showPicker)
-        precondition(!days.selectingKilled)
-        precondition(days.finish(selection: nil, in: session) == .cancelled)
-        precondition(session.state.currentDay == 1)
-
-        precondition(days.request(day: 2, in: session) == .showPicker)
-        let hang = row(.player(c))
-        precondition(days.finish(selection: [hang], in: session) == .showKilledPicker)
-        precondition(days.selectingKilled)
-        precondition(!days.choices.contains(.player(c)))
-        precondition(session.player(id: c)?.isAlive == true)
-        let duplicate = row(.player(f))
-        precondition(days.finish(selection: [duplicate, duplicate], in: session) == .cancelled)
+        // 値型ドラフトの未確定操作と不正入力では保存しない。
+        var draft = session.dayDeaths(for: 1)
+        draft.hang = .player(c)
+        precondition(session.state.currentDay == 1 && session.player(id: c)?.isAlive == true)
+        draft.nightVictims = [f, f]
+        precondition(!session.recordDeaths(draft, advance: true))
         precondition(session.state.currentDay == 1 && session.state.players.allSatisfy { $0.isAlive })
+        draft.nightVictims = [c]
+        precondition(!session.recordDeaths(draft, advance: true))
 
-        precondition(days.request(day: 2, in: session) == .showPicker)
-        let hangAgain = row(.player(c))
-        precondition(days.finish(selection: [hangAgain], in: session) == .showKilledPicker)
-        let gj = row(.noDeath)
-        let victim = row(.player(f))
-        precondition(days.finish(selection: [gj, victim], in: session) == .cancelled)
+        // 吊りを先に保存し、噛みを追記した後に翌日へ進む。
+        draft.nightVictims = nil
+        precondition(session.recordDeaths(draft, advance: false))
         precondition(session.state.currentDay == 1)
-
-        precondition(days.request(day: 2, in: session) == .showPicker)
-        let hangFinal = row(.player(c))
-        precondition(days.finish(selection: [hangFinal], in: session) == .showKilledPicker)
-        let killed = row(.player(f))
-        let noSecond = row(.noDeath)
-        precondition(days.finish(selection: [killed, noSecond], in: session) == .advanced)
+        draft = session.dayDeaths(for: 1)
+        draft.nightVictims = [f]
+        precondition(session.recordDeaths(draft, advance: false))
+        precondition(session.alivePlayerIDs(on: 1).contains(f))
+        precondition(!session.alivePlayerIDs(on: 2).contains(f))
+        precondition(session.recordDeaths(draft, advance: true))
         precondition(session.state.currentDay == 2)
         precondition(session.player(id: c)?.death?.cause == .hang)
         precondition(session.player(id: f)?.death?.cause == .killed)
-        precondition(days.choices.isEmpty)
         precondition(input.tap(playerID: d, in: session) == .updated)
 
         // 死亡者にも後からCOできるという既存仕様を保持する。
@@ -277,34 +262,20 @@ struct GameSessionSmokeTests {
         precondition(rows.first { $0.id == .claimant(.spirit, d) }?.values[4] == "白")
         precondition(rows.first { $0.id == .hang }?.values[1] == "Car…")
         precondition(rows.first { $0.id == .killed }?.values[1] == "Fra…")
-        precondition(days.request(day: 1, in: session) == .selected)
+        precondition(session.selectDay(1))
         // Time Travel は未実装。表示は最新状態を維持する。
         let past = DiscussionPresentation(session: session)
         precondition(past.seats.first(where: { $0.id == c })?.deathCause == .hang)
         precondition(past.resultRows == rows)
 
-        // 吊り確定後のキャンセル、GJ、2人噛みも入力コンポーネント経由で確認。
+        // GJと2人噛みも同じ記録APIで確認する。
         guard let replay = GameSession(registry: registry, seatIDs: ids, seatCount: ids.count) else {
             fatalError("replay")
         }
-        precondition(days.request(day: 2, in: replay) == .showPicker)
-        let firstHang = row(.player(c))
-        precondition(days.finish(selection: [firstHang], in: replay) == .showKilledPicker)
-        precondition(days.finish(selection: nil, in: replay) == .cancelled)
         precondition(replay.state.players.allSatisfy { $0.isAlive })
-
-        precondition(days.request(day: 2, in: replay) == .showPicker)
-        let secondHang = row(.player(c))
-        precondition(days.finish(selection: [secondHang], in: replay) == .showKilledPicker)
-        let noDeath = row(.noDeath)
-        precondition(days.finish(selection: [noDeath], in: replay) == .advanced)
+        precondition(replay.recordDeaths(DayDeathDraft(day: 1, hang: .player(c), nightVictims: []), advance: true))
         precondition(replay.state.currentDay == 2 && replay.player(id: f)?.isAlive == true)
-
-        precondition(days.request(day: 3, in: replay) == .showPicker)
-        let thirdHang = row(.player(d))
-        precondition(days.finish(selection: [thirdHang], in: replay) == .showKilledPicker)
-        let victim1 = row(.player(e)), victim2 = row(.player(f))
-        precondition(days.finish(selection: [victim1, victim2], in: replay) == .advanced)
+        precondition(replay.recordDeaths(DayDeathDraft(day: 2, hang: .player(d), nightVictims: [e, f]), advance: true))
         precondition(replay.player(id: e)?.death?.cause == .killed)
         precondition(replay.player(id: f)?.death?.cause == .killed)
         precondition(replay.state.currentDay == 3)

@@ -149,55 +149,70 @@ final class DiscussionInputTests: XCTestCase {
         XCTAssertFalse(DiscussionPresentation(session: session).seats[5].resultSummary.contains("高橋○(撤)"))
     }
 
-    func testDayInputCancellationDuplicateAndGJConflictAreAtomic() throws {
+    /// 未確定の編集・不正な入力・過去日の訂正が既存記録を変更しないことを確認する。
+    func testDeathRecordingPartialAndInvalidInputsAreAtomic() throws {
         let session = try TestFixtures.session()
         let ids = session.state.players.map { $0.id }
-        var days = DiscussionDayInput()
-        XCTAssertEqual(days.request(day: 2, in: session), .showPicker)
-        XCTAssertFalse(days.selectingKilled)
-        XCTAssertEqual(days.finish(selection: nil, in: session), .cancelled)
-        XCTAssertEqual(session.state.currentDay, 1)
+        let initial = session.dayDeaths(for: 1)
+        XCTAssertFalse(initial.hasRecordedPart)
+        XCTAssertNil(initial.nightVictims)
 
-        for mode in 0..<3 {
-            XCTAssertEqual(days.request(day: 2, in: session), .showPicker)
-            let hang = try XCTUnwrap(days.choices.firstIndex(of: .player(ids[2])))
-            XCTAssertEqual(days.finish(selection: [hang], in: session), .showKilledPicker)
-            XCTAssertTrue(days.selectingKilled)
-            XCTAssertFalse(days.choices.contains(.player(ids[2])))
-            XCTAssertEqual(session.player(id: ids[2])?.isAlive, true)
-            let victim = try XCTUnwrap(days.choices.firstIndex(of: .player(ids[5])))
-            let gj = try XCTUnwrap(days.choices.firstIndex(of: .noDeath))
-            let selection: [Int]? = mode == 0 ? nil : mode == 1 ? [victim, victim] : [gj, victim]
-            XCTAssertEqual(days.finish(selection: selection, in: session), .cancelled)
-            XCTAssertEqual(session.state.currentDay, 1)
-            XCTAssertTrue(session.state.players.allSatisfy { $0.isAlive })
-            XCTAssertTrue(days.choices.isEmpty)
-        }
+        // 値型のドラフトだけ変更しても、まだゲームに死亡情報を反映しない。
+        var draft = initial
+        draft.hang = .player(ids[2])
+        XCTAssertTrue(session.state.players.allSatisfy { $0.isAlive })
+        XCTAssertFalse(session.recordDeaths(draft, advance: true), "片方が未記録なら翌日へ進めない")
+        XCTAssertFalse(session.recordDeaths(DayDeathDraft(day: 1, hang: .player(ids[2]),
+                                                          nightVictims: [ids[2]]), advance: false))
+        XCTAssertFalse(session.recordDeaths(DayDeathDraft(day: 1, hang: .player(ids[2]),
+                                                          nightVictims: [ids[5], ids[5]]), advance: false))
+        XCTAssertFalse(session.recordDeaths(DayDeathDraft(day: 1, hang: .player(ids[2]),
+                                                          nightVictims: [UUID()]), advance: false))
+        XCTAssertEqual(session.dayDeaths(for: 1), initial)
+        XCTAssertTrue(session.state.players.allSatisfy { $0.isAlive })
+
+        XCTAssertTrue(session.recordDeaths(draft, advance: false))
+        XCTAssertEqual(session.state.currentDay, 1)
+        XCTAssertEqual(session.latestDay, 1)
+        XCTAssertEqual(session.player(id: ids[2])?.death?.cause, .hang)
+        XCTAssertNil(session.dayDeaths(for: 1).nightVictims)
+        XCTAssertNil(DiscussionPresentation(session: session).resultRows.first { $0.id == .killed }?.values[1])
+
+        // 先に保存した吊りを保持したまま、翌朝死亡だけを追記できる。
+        draft = session.dayDeaths(for: 1)
+        draft.nightVictims = [ids[5]]
+        XCTAssertTrue(session.recordDeaths(draft, advance: false))
+        XCTAssertEqual(session.state.currentDay, 1)
+        XCTAssertEqual(session.player(id: ids[5])?.death?.day, 2)
+        XCTAssertTrue(session.alivePlayerIDs(on: 1).contains(ids[5]))
+        XCTAssertFalse(session.alivePlayerIDs(on: 2).contains(ids[5]))
+        XCTAssertNil(DiscussionPresentation(session: session).seats[5].deathCause,
+                     "先行記録した翌朝死亡者は進行前の盤面で生存表示")
+        XCTAssertEqual(DiscussionPresentation(session: session).resultRows.first { $0.id == .killed }?.values[1], "F")
+
+        XCTAssertTrue(session.recordDeaths(draft, advance: false), "同一記録の再保存は冪等")
+        XCTAssertTrue(session.recordDeaths(draft, advance: true))
+        XCTAssertFalse(session.recordDeaths(draft, advance: true), "二重進行を防止")
+        XCTAssertEqual(session.latestDay, 2)
+        XCTAssertEqual(DiscussionPresentation(session: session).seats[5].deathCause, .killed)
+        XCTAssertTrue(session.selectDay(1))
+        XCTAssertFalse(session.recordDeaths(DayDeathDraft(day: 1, hang: .unrecorded, nightVictims: nil), advance: false))
+        XCTAssertEqual(session.dayDeaths(for: 1), draft)
     }
 
+    /// 夜間死亡なし・1人・2人および結果表の結合セルを検証する。
     func testDayInputAdvancesWithGJOneVictimAndTwoVictims() throws {
-        // 1人噛み（第2欄なし）は別の独立した対戦でも検証。
         for victims in [[], [5], [4, 5]] as [[Int]] {
             let session = try TestFixtures.session()
             let ids = session.state.players.map { $0.id }
-            var days = DiscussionDayInput()
-            XCTAssertEqual(days.request(day: 2, in: session), .showPicker)
-            let hang = try XCTUnwrap(days.choices.firstIndex(of: .player(ids[2])))
-            XCTAssertEqual(days.finish(selection: [hang], in: session), .showKilledPicker)
-            let gj = try XCTUnwrap(days.choices.firstIndex(of: .noDeath))
-            let rows: [Int]
-            if victims.isEmpty {
-                rows = [gj]
-            } else {
-                rows = try victims.map { try XCTUnwrap(days.choices.firstIndex(of: .player(ids[$0]))) }
-            }
-            XCTAssertEqual(days.finish(selection: rows, in: session), .advanced)
+            let draft = DayDeathDraft(day: 1, hang: .player(ids[2]),
+                                     nightVictims: victims.map { ids[$0] })
+            XCTAssertTrue(session.recordDeaths(draft, advance: true))
             XCTAssertEqual(session.state.currentDay, 2)
             XCTAssertEqual(session.player(id: ids[2])?.death?.cause, .hang)
             for index in [4, 5] {
                 XCTAssertEqual(session.player(id: ids[index])?.isAlive, !victims.contains(index))
             }
-            XCTAssertTrue(days.choices.isEmpty)
             let presentation = DiscussionPresentation(session: session)
             let grid = DiscussionGridProjection(rows: presentation.resultRows, latestDay: presentation.latestDay)
             let killed = try XCTUnwrap(grid.rows.first { $0.id == .killed })
@@ -207,7 +222,31 @@ final class DiscussionInputTests: XCTestCase {
             XCTAssertEqual(killed.cells.first { $0.column == 2 }?.text,
                            victims.dropFirst().first.map { session.name(of: ids[$0]) })
             XCTAssertEqual(killed.cells.last?.span, 2, "未確定の最新日は1セル")
-            XCTAssertEqual(days.request(day: 1, in: session), .selected)
+            XCTAssertTrue(session.selectDay(1))
         }
+    }
+
+    /// 噛みだけの先行保存、空配列の明示的なGJ、翌日霊能済みの吊り訂正拒否を検証する。
+    func testNightFirstAndPastCorrectionWithoutLosingResults() throws {
+        let session = try TestFixtures.session()
+        let ids = session.state.players.map { $0.id }
+        XCTAssertTrue(session.recordDeaths(DayDeathDraft(day: 1, nightVictims: []), advance: false))
+        XCTAssertEqual(session.dayDeaths(for: 1).hang, .unrecorded)
+        XCTAssertEqual(session.dayDeaths(for: 1).nightVictims, [])
+        XCTAssertEqual(DiscussionPresentation(session: session).resultRows.first { $0.id == .killed }?.values[1], "GJ")
+        XCTAssertTrue(session.recordDeaths(DayDeathDraft(day: 1, hang: .player(ids[2]),
+                                                          nightVictims: []), advance: true))
+        XCTAssertTrue(session.recordCO(playerID: ids[1], role: .spirit))
+        XCTAssertTrue(session.recordSpirit(from: ids[1], result: .white))
+        XCTAssertTrue(session.selectDay(1))
+        XCTAssertFalse(session.recordDeaths(DayDeathDraft(day: 1, hang: .player(ids[3]),
+                                                           nightVictims: []), advance: false))
+        XCTAssertEqual(session.state.spiritResults.first?.to, ids[2])
+        XCTAssertTrue(session.recordDeaths(DayDeathDraft(day: 1, hang: .player(ids[2]),
+                                                          nightVictims: [ids[4]]), advance: false))
+        XCTAssertEqual(session.latestDay, 2)
+        XCTAssertEqual(session.state.currentDay, 1)
+        XCTAssertEqual(session.player(id: ids[4])?.death?.day, 2)
+        XCTAssertEqual(session.state.spiritResults.count, 1)
     }
 }

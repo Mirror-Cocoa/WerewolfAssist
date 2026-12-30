@@ -42,29 +42,31 @@ struct DiscussionViewModelSmokeTests {
         model.selectAction(.black)
         precondition(model.tapSeat(ids[1]) == .ignored)
 
-        // 1段階目でキャンセル / 2段階目でキャンセル / 重複噛み。
+        // 値型ドラフトのキャンセル、部分保存・不正重複での不変性を確認する。
         model.requestDay(2)
-        precondition(model.dayPicker?.selectingKilled == false)
-        model.cancelDayPicker()
-        precondition(model.currentDay == 1 && model.dayPicker == nil)
+        precondition(model.deathDraft?.day == 1)
+        model.cancelDayDeaths()
+        precondition(model.currentDay == 1 && model.deathDraft == nil)
         model.requestDay(2)
-        model.finishDayPicker([4]) // D を吊る予定
-        precondition(model.dayPicker?.selectingKilled == true)
-        precondition(model.dayPicker?.choices.contains("D") == false)
         precondition(model.tapSeat(ids[1]) == .ignored)
-        model.cancelDayPicker()
+        model.cancelDayDeaths()
         precondition(model.currentDay == 1 && session.state.players.allSatisfy { $0.isAlive })
 
         model.requestDay(2)
-        model.finishDayPicker([4])
-        model.finishDayPicker([6, 6]) // Fを2回指定
-        precondition(model.currentDay == 1 && model.dayPicker == nil)
+        precondition(!model.finishDayDeaths(DayDeathDraft(day: 1, hang: .player(ids[3]),
+                                                         nightVictims: [ids[5], ids[5]]), advance: true))
+        precondition(model.currentDay == 1 && model.deathDraft != nil)
         precondition(session.state.players.allSatisfy { $0.isAlive })
+        model.cancelDayDeaths()
 
-        // GJで進む。死亡者に後から占い・CO登録でき、霊能は前日の吊り対象。
+        // 吊りのみ保存したあとGJを追記して進行する。
         model.requestDay(2)
-        model.finishDayPicker([4])
-        model.finishDayPicker([1])
+        precondition(model.finishDayDeaths(DayDeathDraft(day: 1, hang: .player(ids[3])), advance: false))
+        precondition(model.currentDay == 1)
+        model.beginDayDeaths()
+        var draft = model.deathDraft!
+        draft.nightVictims = []
+        precondition(model.finishDayDeaths(draft, advance: true))
         precondition(model.currentDay == 2 && session.player(id: ids[3])?.death?.cause == .hang)
         precondition(model.tapSeat(ids[1]) == .updated)
         precondition(session.state.spiritResults.last?.to == ids[3])
@@ -74,15 +76,14 @@ struct DiscussionViewModelSmokeTests {
         model.selectRole(.hunter)
         precondition(model.tapSeat(ids[3]) == .updated)
         model.requestDay(3)
-        model.finishDayPicker([5]) // F を吊る
-        model.finishDayPicker([4, 5]) // C・E を噛む
+        precondition(model.finishDayDeaths(DayDeathDraft(day: 2, hang: .player(ids[5]), nightVictims: [ids[2], ids[4]]), advance: true))
         precondition(model.currentDay == 3)
         for index in [2, 4] { precondition(session.player(id: ids[index])?.death?.cause == .killed) }
         model.requestDay(1)
         precondition(model.currentDay == 1 && model.presentation.seats[3].deathCause == .hang)
         model.requestDay(2)
         model.requestDay(3)
-        precondition(model.currentDay == 3 && model.dayPicker == nil)
+        precondition(model.currentDay == 3 && model.deathDraft == nil)
 
         // 動的な行、最新日までの7論理列、結合セル。行IDから参照する。
         let grid = DiscussionGridProjection(rows: model.presentation.resultRows, latestDay: model.presentation.latestDay)
@@ -131,7 +132,7 @@ struct DiscussionViewModelSmokeTests {
         model.resumeDisplayUpdates()
         precondition(model.timer.seconds == 0 && !model.timer.isRunning)
         model.endGame()
-        precondition(model.timer.seconds == 0 && model.dayPicker == nil)
+        precondition(model.timer.seconds == 0 && model.deathDraft == nil)
         print("DiscussionViewModelSmokeTests passed")
     }
 }
