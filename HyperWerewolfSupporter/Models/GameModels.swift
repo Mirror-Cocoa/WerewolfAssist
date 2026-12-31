@@ -16,6 +16,8 @@ struct GameState: Codable {
     var youPlayerId: UUID?
     var fortuneResults: [FortuneResult] = []
     var spiritResults: [SpiritResult] = []
+    // 旧保存データにキーがなくても読み込めるようOptionalとする。
+    var guardReports: [GuardReport]? = nil
     var roleCOs: [RoleCO] = []
     var currentDay: Int = 1
 }
@@ -90,6 +92,34 @@ struct SpiritResult: Codable {
     let to: UUID
     let day: Int
     let result: SpiritResultType
+}
+
+/// 狩人CO者の証言。実際の護衛成功やGJを確定する情報ではない。
+enum GuardClaim: Codable, Equatable {
+    case protected(UUID)
+    case noGuard
+}
+
+/// 同一の報告者・夜で一件。claimがnilなら未報告の補足だけを保持する。
+struct GuardReport: Codable, Equatable {
+    let from: UUID
+    let nightDay: Int
+    let claim: GuardClaim?
+    let note: String
+    // 過去のメモをテンプレートの改名で変えないため、記録時の文言を保存する。
+    let chips: [String]
+
+    var hasMemo: Bool { !note.isEmpty || !chips.isEmpty }
+    var isEmpty: Bool { claim == nil && !hasMemo }
+}
+
+/// 不自然な証言は拒否せず、記録後も現在の村情報から再計算する。
+enum GuardWarning: String, CaseIterable {
+    case consecutive = "連続ガード禁止に抵触"
+    case selfGuard = "自己護衛の報告"
+    case deadTarget = "護衛先は当夜開始前に死亡"
+    case deadClaimant = "報告者は当夜開始前に死亡"
+    case targetDied = "護衛先が翌朝死亡（要確認）"
 }
 
 /// 一括追加前の確認内容。入力行の番号を残し、どこを直せば保存できるか案内する。
@@ -369,6 +399,7 @@ final class GameSession {
         switch role {
         case .fortune: state.fortuneResults.removeAll { $0.from == playerID }
         case .spirit: state.spiritResults.removeAll { $0.from == playerID }
+        case .hunter: state.guardReports?.removeAll { $0.from == playerID }
         default: break
         }
         return true
@@ -397,6 +428,56 @@ final class GameSession {
 
         state.spiritResults.removeAll { $0.from == from && $0.day == day }
         state.spiritResults.append(SpiritResult(from: from, to: target.id, day: day, result: result))
+        return true
+    }
+
+    /// 指定夜の証言を返す。未報告の補足と明示的な護衛なしを区別する。
+    func guardReport(from: UUID, nightDay: Int) -> GuardReport? {
+        state.guardReports?.first { $0.from == from && $0.nightDay == nightDay }
+    }
+
+    /// 構造的な不正だけを拒否する。偽COの疑わしい内容は消さない。
+    func guardReportError(_ report: GuardReport) -> String? {
+        guard claimants(for: .hunter).contains(report.from) else { return "有効な狩人COが必要です。" }
+        guard (1...latestDay).contains(report.nightDay) else { return "記録できない日付です。" }
+        if case .protected(let id)? = report.claim, player(id: id) == nil {
+            return "参加者が見つかりません。"
+        }
+        guard report.note.count <= 500 else { return "メモは500文字以内です。" }
+        return nil
+    }
+
+    /// 村ルールとの矛盾や死亡との不整合を、その夜の状態に基づいて警告する。
+    /// 翌朝死亡は確定的な破綻ではなく要確認として扱う。
+    func guardWarnings(for report: GuardReport) -> [GuardWarning] {
+        guard let claim = report.claim else { return [] }
+        var warnings: [GuardWarning] = []
+        if player(id: report.from)?.isAlive(on: report.nightDay) == false {
+            warnings.append(.deadClaimant)
+        }
+        if case .protected(let id) = claim {
+            if id == report.from { warnings.append(.selfGuard) }
+            if let target = player(id: id) {
+                if !target.isAlive(on: report.nightDay) { warnings.append(.deadTarget) }
+                else if let death = target.death, death.day == report.nightDay + 1,
+                        death.cause == .killed { warnings.append(.targetDied) }
+            }
+            if !regulation.allowsConsecutiveGuard,
+               guardReport(from: report.from, nightDay: report.nightDay - 1)?.claim == .protected(id) {
+                warnings.append(.consecutive)
+            }
+        }
+        return warnings
+    }
+
+    /// 同一キーだけを訂正・解除する。日付・死亡・他の役職の結果に影響させない。
+    @discardableResult
+    func recordGuardReport(_ report: GuardReport) -> Bool {
+        guard guardReportError(report) == nil else { return false }
+        var reports = state.guardReports ?? []
+        reports.removeAll { $0.from == report.from && $0.nightDay == report.nightDay }
+        if !report.isEmpty { reports.append(report) }
+        state.guardReports = reports
         return true
     }
 

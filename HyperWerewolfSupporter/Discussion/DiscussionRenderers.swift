@@ -21,7 +21,7 @@ enum DiscussionRoleStyle {
         switch role {
         case .fortune: return "🔮"
         case .spirit: return "👻"
-        case .hunter: return "🪓"
+        case .hunter: return "🛡️"
         case .sharer: return "🤝"
         case .madman: return "🤡"
         case .werewolf: return "🐺"
@@ -206,7 +206,7 @@ struct DiscussionBoardView: View {
                     .minimumScaleFactor(0.4)
             }
             if !seat.resultSummary.isEmpty {
-                Text(seat.resultSummary)
+                Text(seat.compactResultSummary ?? seat.resultSummary)
                     .font(.system(size: 10))
                     .foregroundColor(.black)
                     .lineLimit(2)
@@ -687,6 +687,9 @@ struct DiscussionResultTableView<Corner: View>: View {
                 Color.white
                 cellTint(row, header: header)
                 if selected { Color.blue.opacity(row.id == .days ? 0.15 : 0.07) }
+                if case .claimant(.hunter, _) = row.id, cell.column > 0, cell.text.contains("⚠") {
+                    Color.orange.opacity(0.26)
+                }
             }
         }
         .overlay(Rectangle().strokeBorder(Color.gray.opacity(0.25), lineWidth: 0.5))

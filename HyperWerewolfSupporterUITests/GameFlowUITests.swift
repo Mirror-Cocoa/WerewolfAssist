@@ -300,6 +300,37 @@ final class GameFlowUITests: XCTestCase {
         try exerciseCOManagement(in: app, playerName: names[0], targetName: names[1])
     }
 
+    /// 狩人日記の入口・対象選択・保存・撤回後の閲覧を実際の画面で確認する。
+    @MainActor
+    func testHunterDiaryFromCOManagement() throws {
+        let app = try launchPreparedDiscussion()
+        let reporter = discussionSeat(named: names[0], in: app)
+        let target = discussionSeat(named: names[1], in: app)
+        tap(app.buttons["discussion.role.hunter"])
+        tap(reporter)
+        waitForValue("狩人 CO", of: reporter)
+        reporter.press(forDuration: 0.9)
+        let open = app.buttons["co.hunterDiary"]
+        let withdraw = app.buttons["co.withdraw.hunter"]
+        assertHittable(open)
+        XCTAssertLessThan(open.frame.minY, withdraw.frame.minY)
+        tap(open)
+        let candidate = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label == %@", "hunter.target.", names[1]
+        )).firstMatch
+        tap(candidate)
+        tap(app.buttons["hunter.save"])
+        tap(app.buttons["hunter.close"])
+        assertHittable(open)
+        tap(withdraw)
+        tap(open)
+        XCTAssertTrue(app.staticTexts["\(names[0])（撤回済み・閲覧専用）"].waitForExistence(timeout: uiWaitTimeout))
+        XCTAssertFalse(app.buttons["hunter.save"].exists)
+        tap(app.buttons["hunter.close"])
+        tap(app.buttons["co.done"])
+        waitForValue("1日狩(撤)", of: target)
+    }
+
     /// 吊りを先に保存し、翌朝の死亡なしを追記してから日付を進める。進行設定は再対戦にも引き継ぐ。
     @MainActor
     func testDayDeathRecordingAndAdvancePreference() throws {
@@ -579,13 +610,10 @@ final class GameFlowUITests: XCTestCase {
         revealCOElement(withdraw, in: app)
         XCTAssertGreaterThanOrEqual(withdraw.frame.minY, seatFrame.maxY - 1)
         waitForLabel("COを撤回する", of: withdraw)
-        tapCOAction(withdraw, in: app)
+        // 文字から離れた右側の余白でも、1回のタップで撤回できることを確認する。
+        tapCOAction(withdraw, in: app, horizontalOffset: 0.85)
         let reactivate = app.buttons["co.reactivate.fortune"]
-        // 撤回が反映されなければスクロールでは解決しない。状態の更新を先に検証する。
-        let withdrawn = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            reactivate.exists && !withdraw.exists
-        }, object: reactivate)
-        assertWaitCompleted(withdrawn, message: "CO撤回が反映され再COボタンに切り替わること")
+        waitForFortuneCOState(active: false, in: app)
         revealCOElement(reactivate, in: app)
         waitForLabel("再COする", of: reactivate)
         revealCOElement(note, in: app)
@@ -601,7 +629,13 @@ final class GameFlowUITests: XCTestCase {
         waitForValue("UI A○(撤)", of: target)
 
         seat.press(forDuration: 0.9)
-        tapCOAction(app.buttons["co.reactivate.fortune"], in: app)
+        tapCOAction(reactivate, in: app)
+        waitForFortuneCOState(active: true, in: app)
+        // 左寄せの文字部分も右側の余白と同じように操作できることを確認する。
+        tapCOAction(withdraw, in: app, horizontalOffset: 0.15)
+        waitForFortuneCOState(active: false, in: app)
+        tapCOAction(reactivate, in: app)
+        waitForFortuneCOState(active: true, in: app)
         let delete = app.buttons["co.delete.fortune"]
         revealCOElement(delete, in: app)
         waitForLabel("誤登録として削除する", of: delete)
@@ -621,13 +655,47 @@ final class GameFlowUITests: XCTestCase {
         waitForValue("占い師 CO", of: seat)
     }
 
-    /// ペイン内のボタン全体を表示し、実際の矩形の中央を押す。
-    /// 左寄せの文字がない余白でも操作できることを検証し、AXの推定activation pointに依存しない。
+    /// ボタンの切替だけでなく、CO状態の見出しが更新されることも検証する。
     @MainActor
-    private func tapCOAction(_ button: XCUIElement, in app: XCUIApplication) {
+    private func waitForFortuneCOState(active: Bool, in app: XCUIApplication) {
+        let expected = app.buttons[active ? "co.withdraw.fortune" : "co.reactivate.fortune"]
+        let previous = app.buttons[active ? "co.reactivate.fortune" : "co.withdraw.fortune"]
+        let status = app.staticTexts["co.status.fortune"]
+        let label = active ? "占い師・CO中" : "占い師・撤回済み"
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            expected.exists && !previous.exists && status.exists && status.label == label
+        }, object: expected)
+        assertWaitCompleted(changed, message: "CO状態が「\(label)」に更新され、操作ボタンが切り替わること")
+    }
+
+    /// ペイン内のボタンを表示し、スクロール停止後に指定位置を一度だけタップする。
+    /// AXの推定activation pointに依存せず、失敗時の調査用に実座標とタップ前の画像を残す。
+    @MainActor
+    private func tapCOAction(_ button: XCUIElement, in app: XCUIApplication, horizontalOffset: CGFloat = 0.5) {
         revealCOElement(button, in: app)
-        assertHittable(button)
-        button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let scroll = app.scrollViews["co.content"]
+        var previousFrame: CGRect?
+        let stable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard self.isCOElementVisible(button, in: scroll, app: app),
+                  button.isHittable, button.isEnabled else {
+                previousFrame = nil
+                return false
+            }
+            let frame = button.frame
+            defer { previousFrame = frame }
+            guard let previous = previousFrame else { return false }
+            return abs(frame.minX - previous.minX) < 1 && abs(frame.minY - previous.minY) < 1
+                && abs(frame.width - previous.width) < 1 && abs(frame.height - previous.height) < 1
+        }, object: button)
+        assertWaitCompleted(stable, message: "CO操作の表示位置が安定し、タップ可能になること: \(button)")
+        saveScreenshot(in: app, name: "CO操作・タップ直前・\(button.identifier)・\(horizontalOffset)")
+        let frame = button.frame
+        let point = CGPoint(x: frame.minX + frame.width * horizontalOffset, y: frame.midY)
+        let attachment = XCTAttachment(string: "identifier=\(button.identifier) frame=\(frame) point=\(point) viewport=\(scroll.frame)")
+        attachment.name = "CO操作・タップ座標"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        button.coordinate(withNormalizedOffset: CGVector(dx: horizontalOffset, dy: 0.5)).tap()
     }
 
     /// 端末の幅に依存せず、ボタンや説明文の領域がスクロール領域と画面内に収まるまで探索する。
@@ -679,12 +747,14 @@ final class GameFlowUITests: XCTestCase {
         continueAfterFailure = false
         #if DEBUG
         let app = XCUIApplication()
-        XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["--ui-testing", "--ui-fixture=\(fixture.rawValue)"]
         app.launch()
-        // 実機では起動直後にアクセシビリティ要素が見つかっても座標が未確定の場合がある。
-        // フォアグラウンドと縦向きの表示領域が確定してからボタンの操作可否を確認する。
+        // 起動前に回転を要求するとシミュレータの準備中に確認がタイムアウトすることがある。
+        // フォアグラウンドで有効な縦向き領域が得られれば不要な回転をせず、横向きの場合のみ戻す。
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: uiWaitTimeout), "アプリがフォアグラウンドで起動すること")
+        if !waitForOrientation(in: app, landscape: false) {
+            XCUIDevice.shared.orientation = .portrait
+        }
         XCTAssertTrue(waitForOrientation(in: app, landscape: false, timeout: uiWaitTimeout), "縦持ちで起動できること")
         assertHittable(app.buttons["title.startGame"])
         return app

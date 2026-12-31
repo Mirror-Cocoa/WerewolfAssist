@@ -10,6 +10,8 @@ struct DiscussionSeatPresentation {
     let roles: [Role]
     let withdrawnRoles: [Role]
     let resultSummary: String
+    // 混雑時も狩人報告と残数を見える形にする。読み上げには全文を残す。
+    var compactResultSummary: String? = nil
     let deathCause: DeathCause?
 }
 
@@ -75,6 +77,23 @@ struct DiscussionPresentation {
                 (names[$0.from]?.prefix ?? "?") + ($0.result == .white ? "○" : "●")
                     + marker(from: $0.from, role: .spirit)
             }
+            let guards = (state.guardReports ?? []).filter { $0.claim == .protected(player.id) }
+                .sorted { ($0.nightDay, $0.from.uuidString) < ($1.nightDay, $1.from.uuidString) }
+            let multipleClaimants = state.roleCOs.filter { $0.role == .hunter }.count > 1
+            let guardEntries = guards.map {
+                "\($0.nightDay)日狩" + (multipleClaimants ? (names[$0.from]?.prefix ?? "?") : "")
+                    + marker(from: $0.from, role: .hunter)
+                    + (session.guardWarnings(for: $0).isEmpty ? "" : "⚠")
+            }
+            let entries = fortuneEntries + spiritEntries + guardEntries
+            let compact: String?
+            if !guardEntries.isEmpty && entries.count > 3 {
+                // 護衛報告は選択日に近いものを優先し、既存判定も最低1件残す。
+                let recentGuard = guards.firstIndex { $0.nightDay == state.currentDay } ?? (guards.count - 1)
+                let selected = Array((fortuneEntries + spiritEntries).prefix(1)) + [guardEntries[recentGuard]]
+                let remaining = entries.count - selected.count
+                compact = (selected + ["+\(remaining)"]).joined(separator: "/")
+            } else { compact = nil }
             let display = names[player.id]
             let seatNumber = display?.seatNumber
             // 番号を使用する座席でも本人の名前は残し、番号との対応を盤面で確認できるようにする。
@@ -83,7 +102,7 @@ struct DiscussionPresentation {
                 : PlayerNameDisplay.compact(player.name)
             return DiscussionSeatPresentation(id: player.id, name: seatName, seatNumber: seatNumber,
                                                roles: roles, withdrawnRoles: withdrawn,
-                                               resultSummary: (fortuneEntries + spiritEntries).joined(separator: "/"),
+                                               resultSummary: entries.joined(separator: "/"), compactResultSummary: compact,
                                                deathCause: player.death.flatMap { $0.day <= session.latestDay ? $0.cause : nil })
         }
     }
@@ -98,7 +117,9 @@ struct DiscussionPresentation {
         func name(_ id: UUID) -> String { names[id]?.displayName ?? "?" }
 
         // 将来は設定から表示対象・順序を指定する。現状は従来と同じ占い・霊能を表示。
-        let resultRoles: [(Role, String)] = [(.fortune, "占"), (.spirit, "霊")]
+        var resultRoles: [(Role, String)] = [(.fortune, "占"), (.spirit, "霊")]
+        // COがないときは既存の表を圧迫しない。撤回済みでも行は残す。
+        if state.roleCOs.contains(where: { $0.role == .hunter }) { resultRoles.append((.hunter, "狩")) }
         for (role, title) in resultRoles {
             rows.append(DiscussionResultRow(id: .roleHeader(role), title: title))
             for claim in state.roleCOs where claim.role == role {
@@ -123,6 +144,17 @@ struct DiscussionPresentation {
                         let column = result.day * 2 - 1
                         row.values[column] = name(result.to)
                         row.values[column + 1] = result.result == .white ? "白" : "黒"
+                    }
+                case .hunter:
+                    for report in (state.guardReports ?? []) where report.from == id {
+                        let column = report.nightDay * 2 - 1
+                        switch report.claim {
+                        case .protected(let target)?: row.values[column] = name(target)
+                        case .noGuard?: row.values[column] = "なし"
+                        case nil: row.values[column] = "未報告"
+                        }
+                        let warnings = session.guardWarnings(for: report)
+                        row.values[column + 1] = (warnings.isEmpty ? "" : "⚠") + (report.hasMemo ? "📝" : "")
                     }
                 default: break
                 }

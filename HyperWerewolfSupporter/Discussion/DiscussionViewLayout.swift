@@ -239,9 +239,9 @@ struct DiscussionGridProjection: Equatable {
                     } else {
                         result.append(cell(column, 2))
                     }
-                case .roleHeader:
-                    result.append(cell(column, 1, "対象"))
-                    result.append(cell(column + 1, 1, "結果"))
+                case .roleHeader(let role):
+                    result.append(cell(column, 1, role == .hunter ? "護衛先" : "対象"))
+                    result.append(cell(column + 1, 1, role == .hunter ? "メモ" : "結果"))
                 default:
                     result.append(cell(column))
                     result.append(cell(column + 1))

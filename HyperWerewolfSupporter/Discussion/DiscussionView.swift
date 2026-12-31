@@ -97,6 +97,7 @@ struct DiscussionView: View {
                     Rectangle()
                         .fill(Color(uiColor: .separator))
                         .frame(width: trailing ? 1 : nil, height: trailing ? nil : 1)
+                        .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
                 .shadow(color: .black.opacity(0.15), radius: 8,
@@ -546,6 +547,7 @@ private struct COManagementPane: View {
     @ObservedObject var viewModel: DiscussionViewModel
     let playerID: UUID
     let onDone: () -> Void
+    @State private var showHunterDiary = false
     @State private var pendingDelete: Role?
     @State private var showDeleteConfirmation = false
     @State private var showError = false
@@ -575,6 +577,9 @@ private struct COManagementPane: View {
             .background(Color(uiColor: .systemGroupedBackground))
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        .sheet(isPresented: $showHunterDiary) {
+            HunterDiarySheet(viewModel: viewModel, playerID: playerID)
+        }
         .alert("誤登録を削除しますか？", isPresented: $showDeleteConfirmation) {
             Button("削除", role: .destructive) {
                 if let role = pendingDelete {
@@ -584,7 +589,7 @@ private struct COManagementPane: View {
             }
             Button("キャンセル", role: .cancel) { pendingDelete = nil }
         } message: {
-            Text("この役職のCO履歴と、その人がこの役職で入力した全日分の結果を削除します。他の役職・判定者の結果は保持されます。")
+            Text("この役職のCO履歴と、その人がこの役職で入力した全日分の結果・日記・メモを削除します。他の役職・判定者の結果は保持されます。")
         }
         .alert("変更できません", isPresented: $showError) {
             Button("OK", role: .cancel) {}
@@ -620,38 +625,21 @@ private struct COManagementPane: View {
                     .accessibilityHidden(true)
                 Text(DiscussionRoleStyle.name(claim.role) + (claim.isActive ? "・CO中" : "・撤回済み"))
                     .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("co.status.\(claim.role)")
             }
-            if claim.isActive {
-                Button {
-                    applyChange(viewModel.withdrawCO(playerID: playerID, role: claim.role))
-                } label: {
-                    Text("COを撤回する")
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
+            if claim.role == .hunter {
+                actionButton("狩人日記を開く", identifier: "co.hunterDiary") {
+                    showHunterDiary = true
                 }
-                .buttonStyle(COActionButtonStyle())
-                .accessibilityIdentifier("co.withdraw.\(claim.role)")
-            } else {
-                Button {
-                    applyChange(viewModel.reactivateCO(playerID: playerID, role: claim.role))
-                } label: {
-                    Text("再COする")
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .buttonStyle(COActionButtonStyle())
-                .accessibilityIdentifier("co.reactivate.\(claim.role)")
             }
-            Button(role: .destructive) {
+            actionButton(claim.isActive ? "COを撤回する" : "再COする",
+                         identifier: claim.isActive ? "co.withdraw.\(claim.role)" : "co.reactivate.\(claim.role)") {
+                toggleCO(claim)
+            }
+            actionButton("誤登録として削除する", identifier: "co.delete.\(claim.role)", destructive: true) {
                 pendingDelete = claim.role
                 showDeleteConfirmation = true
-            } label: {
-                Text("誤登録として削除する")
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            .buttonStyle(COActionButtonStyle(destructive: true))
-            .accessibilityIdentifier("co.delete.\(claim.role)")
 
             if let history = claim.history, !history.isEmpty {
                 Text(history.map { "\($0.day)日目：\($0.isActive ? "CO" : "撤回")" }.joined(separator: " → "))
@@ -673,29 +661,335 @@ private struct COManagementPane: View {
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
     }
 
+    /// ButtonStyleの外側ではなくButton自身のラベルに描画・タップ領域を定義する。
+    /// 文字以外の余白も含めて最小44ptの矩形を標準のButtonとして操作できるようにする。
+    private func actionButton(_ title: String, identifier: String, destructive: Bool = false,
+                              action: @escaping () -> Void) -> some View {
+        Button(role: destructive ? .destructive : nil, action: action) {
+            Text(title)
+                .foregroundColor(destructive ? .red : .accentColor)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(
+                    destructive ? Color.red.opacity(0.15) : Color(uiColor: .tertiarySystemFill),
+                    in: RoundedRectangle(cornerRadius: 16)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+    }
+
+    /// 現在のCO状態に対応する操作だけを実行し、モデルへの到達と受理結果をDebugログに残す。
+    private func toggleCO(_ claim: RoleCO) {
+        #if DEBUG
+        print("[CO管理] action=\(claim.isActive ? "withdraw" : "reactivate") role=\(claim.role)")
+        #endif
+        let accepted = claim.isActive
+            ? viewModel.withdrawCO(playerID: playerID, role: claim.role)
+            : viewModel.reactivateCO(playerID: playerID, role: claim.role)
+        #if DEBUG
+        print("[CO管理] accepted=\(accepted) role=\(claim.role)")
+        #endif
+        applyChange(accepted)
+    }
+
     /// モデルが操作を拒否した場合にのみ警告を出し、元の状態を表示する。
     private func applyChange(_ accepted: Bool) {
         if !accepted { showError = true }
     }
 }
 
-/// CO管理の操作領域と背景の寸法を一致させ、ScrollView内でも余白を含む行全体を押せるようにする。
-private struct COActionButtonStyle: ButtonStyle {
-    var destructive = false
+/// 狩人CO管理から開く日記。編集内容は保存まで対戦の正本を更新しない。
+@MainActor
+private struct HunterDiarySheet: View {
+    @ObservedObject var viewModel: DiscussionViewModel
+    let playerID: UUID
+    @Environment(\.dismiss) private var dismiss
+    // テンプレート変更は次戦でも使う個人設定。報告自体には記録時の文言を保持する。
+    @AppStorage("hunterDiary.noteTemplates") private var templateText = "怪しい\n正しそう\nおかしい\n要確認\n矛盾"
+    @State private var day: Int
+    @State private var claim: GuardClaim?
+    @State private var note: String
+    @State private var selectedChips: [String]
+    @State private var original: GuardReport
+    @State private var pendingDay: Int?
+    @State private var showDiscard = false
+    @State private var showClear = false
+    @State private var showError = false
 
-    /// 標準のborderedスタイルに描画領域とヒット領域の決定を委ねず、同じ矩形に揃える。
-    /// 文字が折り返されても最小44ptのタップ領域と押下時の視覚フィードバックを維持する。
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundColor(destructive ? .red : .accentColor)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background(
-                destructive ? Color.red.opacity(0.15) : Color(uiColor: .tertiarySystemFill),
-                in: RoundedRectangle(cornerRadius: 16)
-            )
+    /// 表示日の前夜を開く。通常村の初日は1日目から記録できる。
+    init(viewModel: DiscussionViewModel, playerID: UUID) {
+        self.viewModel = viewModel
+        self.playerID = playerID
+        let initialDay = max(1, viewModel.currentDay - 1)
+        let report = viewModel.guardReport(from: playerID, nightDay: initialDay)
+            ?? GuardReport(from: playerID, nightDay: initialDay, claim: nil, note: "", chips: [])
+        _day = State(initialValue: initialDay)
+        _claim = State(initialValue: report.claim)
+        _note = State(initialValue: report.note)
+        _selectedChips = State(initialValue: report.chips)
+        _original = State(initialValue: report)
+    }
+
+    /// 撤回済みの証言は保持し、日記から再COを暗黙に行わない。
+    private var editable: Bool {
+        viewModel.claims(for: playerID).contains { $0.role == .hunter && $0.isActive }
+    }
+
+    /// 編集と保存済みデータを比較し、未保存の破棄を防ぐ。
+    private var draft: GuardReport {
+        GuardReport(from: playerID, nightDay: day, claim: claim, note: note, chips: selectedChips)
+    }
+    private var dirty: Bool { draft != original }
+
+    /// 設定から消した定型句も、過去の記録に含まれる場合は解除できるように残す。
+    private var chips: [String] {
+        var seen = Set<String>()
+        return (templateText.components(separatedBy: .newlines) + selectedChips)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    /// 日付ごとの一覧、座席順の候補、メモを一つの画面にまとめる。
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(viewModel.name(of: playerID) + (editable ? "（狩人CO）" : "（撤回済み・閲覧専用）"))
+                        .font(.headline)
+                    historyTable
+                    Divider()
+                    if editable { editor } else { readOnlyDetail }
+                }
+                .padding()
+            }
+            .navigationTitle("🛡️ 狩人日記")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("閉じる") { requestClose() }
+                        .accessibilityIdentifier("hunter.close")
+                }
+                if editable {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("保存") { save() }
+                            .disabled(!dirty || !viewModel.guardWarnings(for: draft).isEmpty ||
+                                      viewModel.guardReportError(draft) != nil)
+                            .accessibilityIdentifier("hunter.save")
+                    }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
+        .interactiveDismissDisabled(dirty)
+        .alert("未保存の変更を破棄しますか？", isPresented: $showDiscard) {
+            Button("破棄", role: .destructive) {
+                if let next = pendingDay { load(next) } else { dismiss() }
+                pendingDay = nil
+            }
+            Button("キャンセル", role: .cancel) { pendingDay = nil }
+        }
+        .alert("この夜の記録を削除しますか？", isPresented: $showClear) {
+            Button("削除", role: .destructive) {
+                let empty = GuardReport(from: playerID, nightDay: day, claim: nil, note: "", chips: [])
+                if viewModel.saveGuardReport(empty) { load(day) } else { showError = true }
+            }
+            Button("キャンセル", role: .cancel) {}
+        } message: { Text("護衛先・定型句・メモをすべて削除します。") }
+        .alert("保存できません", isPresented: $showError) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(viewModel.guardReportError(draft) ?? "現在のCO状態を確認してください。") }
+    }
+
+    /// 各夜の記録を比較し、矛盾のある行には警告を常設する。
+    private var historyTable: some View {
+        VStack(spacing: 1) {
+            HStack {
+                Text("夜").frame(width: 58, alignment: .leading)
+                Text("護衛先").frame(maxWidth: .infinity, alignment: .leading)
+                Text("メモ").frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.caption.weight(.semibold))
+            .padding(8)
+            .background(Color(uiColor: .secondarySystemGroupedBackground))
+            ForEach(1...viewModel.presentation.latestDay, id: \.self) { night in
+                let report = viewModel.guardReport(from: playerID, nightDay: night)
+                let warnings = report.map { viewModel.guardWarnings(for: $0) } ?? []
+                Button {
+                    if night != day { requestDay(night) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("\(night)日目").frame(width: 58, alignment: .leading)
+                        Text(claimText(report?.claim)).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(memoText(report)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                        if !warnings.isEmpty {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundColor(.orange)
+                                .accessibilityLabel(warnings.map(\.rawValue).joined(separator: "、"))
+                        }
+                    }
+                    .font(.subheadline)
+                    .foregroundColor(.primary)
+                    .padding(8)
+                    .frame(minHeight: 44)
+                    .background(night == day ? Color.accentColor.opacity(0.14) : Color(uiColor: .secondarySystemBackground))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("hunter.day.\(night)")
+                .accessibilityAddTraits(night == day ? .isSelected : [])
+            }
+        }
+    }
+
+    /// 全参加者を4列の座席順で並べ、死亡者も不自然な証言として記録できる。
+    private var editor: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(day)日目の夜").font(.headline)
+            HStack {
+                choice("未報告", value: nil)
+                choice("なし", value: .noGuard)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 4), spacing: 5) {
+                ForEach(viewModel.guardCandidates, id: \.id) { player in
+                    choice(viewModel.guardCandidateName(player.id), value: .protected(player.id),
+                           fullName: player.name, dead: !player.isAlive(on: day))
+                        .accessibilityIdentifier("hunter.target.\(player.id.uuidString)")
+                }
+            }
+            if case .protected(let id)? = claim {
+                Text("選択中：\(viewModel.name(of: id))").font(.caption)
+            }
+            warningList(draft)
+            Text("メモ").font(.headline)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 88))], spacing: 6) {
+                ForEach(chips, id: \.self) { chip in
+                    Button {
+                        if selectedChips.contains(chip) { selectedChips.removeAll { $0 == chip } }
+                        else { selectedChips.append(chip) }
+                    } label: {
+                        Text(chip)
+                            .font(.subheadline)
+                            .padding(5)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(selectedChips.contains(chip) ? Color.accentColor.opacity(0.2) : Color(uiColor: .secondarySystemBackground),
+                                        in: RoundedRectangle(cornerRadius: 8))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selectedChips.contains(chip) ? .isSelected : [])
+                }
+            }
+            TextEditor(text: $note)
+                .frame(minHeight: 70)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.4)))
+                .accessibilityIdentifier("hunter.memo")
+            Text("\(note.count) / 500")
+                .font(.caption)
+                .foregroundColor(note.count > 500 ? .red : .secondary)
+            if let error = viewModel.guardReportError(draft) {
+                Text(error).foregroundColor(.red).font(.caption)
+            }
+            if !viewModel.guardWarnings(for: draft).isEmpty {
+                Button("警告を承知して保存") { save() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
+                    .disabled(!dirty || viewModel.guardReportError(draft) != nil)
+                    .accessibilityIdentifier("hunter.saveWithWarning")
+            }
+            Button("この夜の記録を削除", role: .destructive) { showClear = true }
+                .disabled(original.isEmpty)
+            DisclosureGroup("定型句設定") {
+                Text("1行に1つ入力。変更は次の対戦にも引き継がれます。")
+                    .font(.caption).foregroundColor(.secondary)
+                TextEditor(text: $templateText)
+                    .frame(minHeight: 100)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.4)))
+                    .accessibilityIdentifier("hunter.templates")
+            }
+        }
+    }
+
+    /// 護衛先の選択範囲全体をタップ可能にし、死亡者を表示だけで区別する。
+    private func choice(_ title: String, value: GuardClaim?, fullName: String? = nil, dead: Bool = false) -> some View {
+        Button { claim = value } label: {
+            VStack(spacing: 1) {
+                Text(title).lineLimit(1).minimumScaleFactor(0.65)
+                if dead { Text("死亡").font(.caption2).foregroundColor(.secondary) }
+            }
+            .font(.subheadline)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(claim == value ? Color.accentColor.opacity(0.25) : Color(uiColor: .secondarySystemBackground),
+                        in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(claim == value ? Color.accentColor : Color.clear, lineWidth: 2))
             .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.55 : 1)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel((fullName ?? title) + (dead ? "、死亡" : ""))
+        .accessibilityAddTraits(claim == value ? .isSelected : [])
+    }
+
+    /// 撤回中でも選択夜のメモ全文と警告を確認できる。
+    private var readOnlyDetail: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(day)日目の夜：\(claimText(claim))").font(.headline)
+            Text(memoText(draft))
+            warningList(draft)
+        }
+    }
+
+    /// 色だけに依存せず、具体的な矛盾の理由を示す。
+    @ViewBuilder private func warningList(_ report: GuardReport) -> some View {
+        ForEach(viewModel.guardWarnings(for: report), id: \.rawValue) { warning in
+            Label(warning.rawValue, systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline.weight(.medium))
+                .foregroundColor(.orange)
+        }
+    }
+
+    /// 明示的な護衛なしと未報告を区別し、詳細では名前を保持する。
+    private func claimText(_ value: GuardClaim?) -> String {
+        switch value {
+        case .protected(let id)?: return viewModel.name(of: id)
+        case .noGuard?: return "なし"
+        case nil: return "未報告"
+        }
+    }
+
+    /// 記録時のチップ文言と自由記述を表示する。
+    private func memoText(_ report: GuardReport?) -> String {
+        guard let report else { return "" }
+        return (report.chips + [report.note]).filter { !$0.isEmpty }.joined(separator: "／")
+    }
+
+    /// 別の夜へ移る前に未保存の変更を確認する。
+    private func requestDay(_ next: Int) {
+        if dirty { pendingDay = next; showDiscard = true } else { load(next) }
+    }
+
+    /// 保存済みの値を再読込し、選択夜以外への書き込みを防ぐ。
+    private func load(_ next: Int) {
+        let report = viewModel.guardReport(from: playerID, nightDay: next)
+            ?? GuardReport(from: playerID, nightDay: next, claim: nil, note: "", chips: [])
+        day = next
+        claim = report.claim
+        note = report.note
+        selectedChips = report.chips
+        original = report
+    }
+
+    /// 証言を保存して一覧を更新し、連続した入力を可能にする。
+    private func save() {
+        if viewModel.saveGuardReport(draft) { load(day) } else { showError = true }
+    }
+
+    /// 閉じた後は元のCO管理に戻る。対戦やタイマーの状態は触らない。
+    private func requestClose() {
+        if dirty { pendingDay = nil; showDiscard = true } else { dismiss() }
     }
 }
