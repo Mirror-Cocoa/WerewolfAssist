@@ -318,8 +318,27 @@ final class GameFlowUITests: XCTestCase {
         let candidate = app.buttons.matching(NSPredicate(
             format: "identifier BEGINSWITH %@ AND label == %@", "hunter.target.", names[1]
         )).firstMatch
+        // 警告のある自己護衛も右上の保存だけで確定し、確認ダイアログを出さない。
+        let selfCandidate = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label == %@", "hunter.target.", names[0]
+        )).firstMatch
+        let save = app.buttons["hunter.save"]
+        tap(selfCandidate)
+        tap(save)
+        waitForEnabled(false, of: save)
+        XCTAssertFalse(app.alerts.firstMatch.exists, "警告は表示のみで保存時のダイアログを出さないこと")
+        tap(app.buttons["hunter.close"])
+        assertHittable(open)
+        tap(open)
+        let saved = app.buttons["hunter.day.1"]
+        let persisted = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            saved.exists && saved.label.contains(self.names[0])
+        }, object: saved)
+        assertWaitCompleted(persisted, message: "警告付きの自己護衛が保存され、再表示できること")
+        // 正常な護衛先へ訂正して警告を消せることも確認する。
         tap(candidate)
-        tap(app.buttons["hunter.save"])
+        tap(save)
+        waitForEnabled(false, of: save)
         tap(app.buttons["hunter.close"])
         assertHittable(open)
         tap(withdraw)
