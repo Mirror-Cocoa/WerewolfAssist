@@ -3,6 +3,85 @@ import Foundation
 @testable import HyperWerewolfSupporter
 
 final class GameSessionTests: XCTestCase {
+    /// 配役の狼数を超えた異なる黒判定だけを警告し、訂正・撤回・再CO・削除で再計算する。
+    func testContradictionCountsDistinctFortuneTargetsPerClaimant() throws {
+        let session = try TestFixtures.session()
+        let ids = session.state.players.map { $0.id }
+        let a = ids[0], b = ids[1], c = ids[2], d = ids[3]
+        XCTAssertEqual(session.regulation.count(of: .werewolf), 1)
+        XCTAssertTrue(session.recordCO(playerID: a, role: .fortune))
+        XCTAssertTrue(session.recordCO(playerID: b, role: .fortune))
+        XCTAssertTrue(session.recordFortune(from: a, to: c, result: .black))
+        XCTAssertTrue(session.recordFortune(from: b, to: d, result: .black))
+        XCTAssertTrue(session.advanceDay(hanged: ids[4], killed: []))
+        XCTAssertTrue(session.recordFortune(from: a, to: c, result: .black))
+        /// 既存の記録を変更しない純粋な判定として確認する。
+        func warnings() -> [ContradictionWarning] {
+            ContradictionEngine.evaluate(state: session.state, regulation: session.regulation)
+        }
+        XCTAssertTrue(warnings().isEmpty, "同一対象は日付が違っても1人。別COの判定を混ぜない")
+        XCTAssertTrue(session.recordFortune(from: a, to: d, result: .black))
+        let warning = try XCTUnwrap(warnings().first)
+        XCTAssertEqual(warnings().count, 1)
+        XCTAssertEqual(warning.claimantID, a)
+        XCTAssertEqual(warning.role, .fortune)
+        XCTAssertEqual(warning.kind, .tooManyBlackTargets(count: 2, wolfLimit: 1))
+        XCTAssertEqual(warning.evidence, [.init(day: 1, targetID: c), .init(day: 2, targetID: d)])
+        XCTAssertEqual(session.state.fortuneResults.count, 3, "矛盾する報告も拒否・削除しない")
+
+        XCTAssertTrue(session.withdrawCO(playerID: a, role: .fortune))
+        XCTAssertTrue(warnings().isEmpty, "撤回後は現役CO警告を解除する")
+        XCTAssertEqual(session.state.fortuneResults.count, 3)
+        XCTAssertTrue(session.recordCO(playerID: a, role: .fortune))
+        XCTAssertEqual(warnings(), [warning])
+        XCTAssertTrue(session.recordFortune(from: a, to: d, result: .white))
+        XCTAssertTrue(warnings().isEmpty)
+        XCTAssertTrue(session.recordFortune(from: a, to: d, result: .black))
+        XCTAssertEqual(warnings(), [warning])
+        XCTAssertTrue(session.deleteCO(playerID: a, role: .fortune))
+        XCTAssertTrue(warnings().isEmpty)
+        XCTAssertEqual(session.state.fortuneResults.count, 1, "別COの証言は残す")
+    }
+
+    /// 霊能は異なる処刑者の黒数が配役の狼数を超えた場合だけ破綻として検知する。
+    func testContradictionCountsSpiritTargetsWithoutInferringGameEnd() throws {
+        let session = try TestFixtures.session()
+        let ids = session.state.players.map { $0.id }
+        let reporter = ids[0]
+        XCTAssertTrue(session.recordCO(playerID: reporter, role: .spirit))
+        XCTAssertTrue(session.advanceDay(hanged: ids[1], killed: []))
+        XCTAssertTrue(session.recordSpirit(from: reporter, result: .black))
+        XCTAssertTrue(ContradictionEngine.evaluate(state: session.state, regulation: session.regulation).isEmpty,
+                      "狼数と黒数が等しいだけではゲーム継続条件を断定しない")
+        XCTAssertTrue(session.advanceDay(hanged: ids[2], killed: []))
+        XCTAssertTrue(session.recordSpirit(from: reporter, result: .black))
+        let warning = try XCTUnwrap(ContradictionEngine.evaluate(state: session.state, regulation: session.regulation).first)
+        XCTAssertEqual(warning.role, .spirit)
+        XCTAssertEqual(warning.kind, .tooManyBlackTargets(count: 2, wolfLimit: 1))
+        XCTAssertEqual(warning.evidence, [.init(day: 2, targetID: ids[1]), .init(day: 3, targetID: ids[2])])
+        XCTAssertTrue(session.recordSpirit(from: reporter, result: .white))
+        XCTAssertTrue(ContradictionEngine.evaluate(state: session.state, regulation: session.regulation).isEmpty)
+    }
+
+    /// 黒対象の夜間死亡は死因が未確定なので要確認とし、死亡入力の訂正で警告を解除する。
+    func testContradictionNightDeathsAreUncertainAndCorrectable() throws {
+        let session = try TestFixtures.session()
+        let ids = session.state.players.map { $0.id }
+        let a = ids[0], target = ids[1]
+        XCTAssertTrue(session.recordCO(playerID: a, role: .fortune))
+        XCTAssertTrue(session.recordFortune(from: a, to: target, result: .black))
+        XCTAssertTrue(session.recordDeaths(.init(day: 1, hang: .noDeath, nightVictims: [target, ids[2]]), advance: false))
+        let warnings = ContradictionEngine.evaluate(state: session.state, regulation: session.regulation)
+        XCTAssertEqual(warnings.count, 1)
+        XCTAssertEqual(warnings.first?.kind, .blackTargetNightDeath(deathDay: 2))
+        XCTAssertEqual(warnings.first?.kind.isContradiction, false)
+        XCTAssertEqual(warnings.first?.evidence, [.init(day: 1, targetID: target)])
+        XCTAssertTrue(session.recordDeaths(.init(day: 1, hang: .player(target), nightVictims: []), advance: true))
+        XCTAssertTrue(ContradictionEngine.evaluate(state: session.state, regulation: session.regulation).isEmpty,
+                      "吊りは噛みの疑いに含めない")
+        XCTAssertEqual(session.state.fortuneResults.count, 1)
+    }
+
     func testSessionRejectsInvalidSeatsAndPreservesSelectionOrder() throws {
         let registry = try TestFixtures.registry(selfIndex: 2)
         let ids = registry.players.map { $0.id }
