@@ -275,4 +275,39 @@ final class GameSessionTests: XCTestCase {
         XCTAssertTrue(session.recordGuardReport(.init(from: a, nightDay: 1, claim: nil, note: "", chips: [])))
         XCTAssertNil(session.guardReport(from: a, nightDay: 1))
     }
+
+    /// 定型句の改名・削除後も記録時の文言を保持し、候補とは分離する。
+    func testGuardNoteTemplatesPreserveHistoricalSelection() throws {
+        let session = try TestFixtures.session()
+        let a = session.state.players[0].id
+        XCTAssertTrue(session.recordCO(playerID: a, role: .hunter))
+        let report = GuardReport(from: a, nightDay: 1, claim: nil, note: "", chips: ["要確認"])
+        XCTAssertTrue(session.recordGuardReport(report))
+        let templates = GuardNoteTemplates.normalized(" 怪しい\n要\n怪しい\n\n")
+        XCTAssertEqual(templates, ["怪しい", "要"])
+        XCTAssertEqual(GuardNoteTemplates.historical(report.chips, templates: templates), ["要確認"])
+        XCTAssertEqual(session.guardReport(from: a, nightDay: 1), report)
+        XCTAssertEqual(GuardNoteTemplates.historical([], templates: templates), [])
+    }
+
+    /// 自由記述を優先して省略し、警告・定型句のみ・全文保持と共存させる。
+    func testGuardMemoPreviewInResultTable() throws {
+        let session = try TestFixtures.session()
+        let a = session.state.players[0].id
+        XCTAssertTrue(session.recordCO(playerID: a, role: .hunter))
+        let report = GuardReport(from: a, nightDay: 1, claim: .protected(a),
+                                 note: "  投票が怪しい\n理由あり", chips: ["正しそう"])
+        XCTAssertTrue(session.recordGuardReport(report))
+        XCTAssertEqual(report.memoPreview, "投票が怪…")
+        XCTAssertEqual(DiscussionPresentation(session: session).resultRows
+            .first { $0.id == .claimant(.hunter, a) }?.values[2], "⚠投票が怪…")
+        XCTAssertEqual(session.guardReport(from: a, nightDay: 1), report)
+        let correction = GuardReport(from: a, nightDay: 1, claim: nil,
+                                     note: "", chips: ["要確認"])
+        XCTAssertTrue(session.recordGuardReport(correction))
+        XCTAssertTrue(session.guardWarnings(for: correction).isEmpty)
+        XCTAssertEqual(DiscussionPresentation(session: session).resultRows
+            .first { $0.id == .claimant(.hunter, a) }?.values[2], "要確認")
+    }
+
 }
