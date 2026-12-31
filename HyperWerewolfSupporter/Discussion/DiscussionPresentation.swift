@@ -13,6 +13,8 @@ struct DiscussionSeatPresentation {
     // 混雑時も狩人報告と残数を見える形にする。読み上げには全文を残す。
     var compactResultSummary: String? = nil
     let deathCause: DeathCause?
+    /// この座席の現役COに関連する警告。判定された参加者の役職を確定しない。
+    var contradictionLabel: String? = nil
 }
 
 // 行の意味を番号から分離する。CO者の増減で他の役職や死亡行のIDが変わらない。
@@ -37,13 +39,22 @@ struct DiscussionPresentation {
     let resultRows: [DiscussionResultRow]
     /// 最新日までを表示し、過去日の閲覧でも既存の列を隠さない。
     let latestDay: Int
+    /// 同じ判定結果を座席・結果表・CO管理で使い回す。
+    let contradictions: [ContradictionWarning]
 
     /// ゲーム状態から盤面と結果表を再生成する。UIや固定行番号を正本にしない。
     init(session: GameSession) {
         let names = PlayerNameDisplay.discussionNames(session.state.players)
-        seats = Self.makeSeats(session, names: names)
-        resultRows = Self.makeResultRows(session, names: names)
+        let warnings = ContradictionEngine.evaluate(state: session.state, regulation: session.regulation)
+        contradictions = warnings
+        seats = Self.makeSeats(session, names: names, warnings: warnings)
+        resultRows = Self.makeResultRows(session, names: names, warnings: warnings)
         latestDay = session.latestDay
+    }
+
+    /// 複数の警告があるとき、盤面の短い表示ではより強い警告を優先する。
+    private static func warningLabel(_ warnings: [ContradictionWarning]) -> String? {
+        (warnings.first(where: { $0.kind.isContradiction }) ?? warnings.first)?.shortLabel
     }
 
     /// 占い結果を座席の短い記号または結果表の文字に変換する。
@@ -57,7 +68,8 @@ struct DiscussionPresentation {
 
     /// 現役・撤回済みCOと、撤回された判定を含む履歴を座席表示に射影する。
     private static func makeSeats(_ session: GameSession,
-                                  names: [UUID: PlayerNameDisplay.DiscussionName]) -> [DiscussionSeatPresentation] {
+                                  names: [UUID: PlayerNameDisplay.DiscussionName],
+                                  warnings: [ContradictionWarning]) -> [DiscussionSeatPresentation] {
         let state = session.state
         /// 現在撤回中の判定者からの結果に注記を付ける。
         func marker(from id: UUID, role: Role) -> String {
@@ -103,14 +115,16 @@ struct DiscussionPresentation {
             return DiscussionSeatPresentation(id: player.id, name: seatName, seatNumber: seatNumber,
                                                roles: roles, withdrawnRoles: withdrawn,
                                                resultSummary: entries.joined(separator: "/"), compactResultSummary: compact,
-                                               deathCause: player.death.flatMap { $0.day <= session.latestDay ? $0.cause : nil })
+                                               deathCause: player.death.flatMap { $0.day <= session.latestDay ? $0.cause : nil },
+                                               contradictionLabel: warningLabel(warnings.filter { $0.claimantID == player.id }))
         }
     }
 
     /// 表示する判定役職ごとにCO者の行を生成し、撤回者を消さずに状態を明示する。
     /// 吊り・噛みは独立した行IDを持つ。人数が増えても別の行に書き込まない。
     private static func makeResultRows(_ session: GameSession,
-                                       names: [UUID: PlayerNameDisplay.DiscussionName]) -> [DiscussionResultRow] {
+                                       names: [UUID: PlayerNameDisplay.DiscussionName],
+                                       warnings: [ContradictionWarning]) -> [DiscussionResultRow] {
         let state = session.state
         var rows = [DiscussionResultRow(id: .days, title: "")]
         /// 結果表に収まる参加者名を取得する。
@@ -124,11 +138,14 @@ struct DiscussionPresentation {
             rows.append(DiscussionResultRow(id: .roleHeader(role), title: title))
             for claim in state.roleCOs where claim.role == role {
                 let id = claim.playerId
-                let status: String?
+                var status: String?
                 if let day = claim.withdrawnDay {
                     status = "撤回・\(day)日目"
                 } else {
                     status = claim.hasWithdrawn ? "再CO" : nil
+                }
+                if let label = warningLabel(warnings.filter { $0.claimantID == id && $0.role == role }) {
+                    status = [label, status].compactMap { $0 }.joined(separator: "・")
                 }
                 var row = DiscussionResultRow(id: .claimant(role, id), title: name(id),
                                               status: status, isWithdrawn: !claim.isActive)
