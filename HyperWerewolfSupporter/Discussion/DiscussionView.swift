@@ -720,6 +720,9 @@ private struct HunterDiarySheet: View {
     @State private var showDiscard = false
     @State private var showClear = false
     @State private var showError = false
+    @State private var showWarningConfirmation = false
+    @State private var showTemplates = false
+    @State private var templateDraft = ""
 
     /// 表示日の前夜を開く。通常村の初日は1日目から記録できる。
     init(viewModel: DiscussionViewModel, playerID: UUID) {
@@ -746,12 +749,10 @@ private struct HunterDiarySheet: View {
     }
     private var dirty: Bool { draft != original }
 
-    /// 設定から消した定型句も、過去の記録に含まれる場合は解除できるように残す。
-    private var chips: [String] {
-        var seen = Set<String>()
-        return (templateText.components(separatedBy: .newlines) + selectedChips)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty && seen.insert($0).inserted }
+    /// 現在の選択候補とこの記録だけに残る旧文言を分離し、候補に復活させない。
+    private var chips: [String] { GuardNoteTemplates.normalized(templateText) }
+    private var historicalChips: [String] {
+        GuardNoteTemplates.historical(selectedChips, templates: chips)
     }
 
     /// 日付ごとの一覧、座席順の候補、メモを一つの画面にまとめる。
@@ -776,9 +777,8 @@ private struct HunterDiarySheet: View {
                 }
                 if editable {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("保存") { save() }
-                            .disabled(!dirty || !viewModel.guardWarnings(for: draft).isEmpty ||
-                                      viewModel.guardReportError(draft) != nil)
+                        Button("保存") { requestSave() }
+                            .disabled(!dirty || viewModel.guardReportError(draft) != nil)
                             .accessibilityIdentifier("hunter.save")
                     }
                 }
@@ -800,6 +800,12 @@ private struct HunterDiarySheet: View {
             }
             Button("キャンセル", role: .cancel) {}
         } message: { Text("護衛先・定型句・メモをすべて削除します。") }
+        .alert("警告のある報告を保存しますか？", isPresented: $showWarningConfirmation) {
+            Button("警告を承知して保存") { save() }
+            Button("キャンセル", role: .cancel) {}
+        } message: {
+            Text(viewModel.guardWarnings(for: draft).map(\.rawValue).joined(separator: "\n"))
+        }
         .alert("保存できません", isPresented: $showError) {
             Button("OK", role: .cancel) {}
         } message: { Text(viewModel.guardReportError(draft) ?? "現在のCO状態を確認してください。") }
@@ -884,6 +890,22 @@ private struct HunterDiarySheet: View {
                     .accessibilityAddTraits(selectedChips.contains(chip) ? .isSelected : [])
                 }
             }
+            if !historicalChips.isEmpty {
+                Text("旧定型句（この記録のみ）")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(.secondary)
+                ForEach(historicalChips, id: \.self) { chip in
+                    Button {
+                        selectedChips.removeAll { $0 == chip }
+                    } label: {
+                        Label(chip, systemImage: "xmark.circle")
+                            .font(.subheadline)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(chip) をこの記録から解除")
+                }
+            }
             TextEditor(text: $note)
                 .frame(minHeight: 70)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.4)))
@@ -894,22 +916,28 @@ private struct HunterDiarySheet: View {
             if let error = viewModel.guardReportError(draft) {
                 Text(error).foregroundColor(.red).font(.caption)
             }
-            if !viewModel.guardWarnings(for: draft).isEmpty {
-                Button("警告を承知して保存") { save() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.orange)
-                    .disabled(!dirty || viewModel.guardReportError(draft) != nil)
-                    .accessibilityIdentifier("hunter.saveWithWarning")
-            }
             Button("この夜の記録を削除", role: .destructive) { showClear = true }
                 .disabled(original.isEmpty)
-            DisclosureGroup("定型句設定") {
-                Text("1行に1つ入力。変更は次の対戦にも引き継がれます。")
+            DisclosureGroup("定型句設定", isExpanded: $showTemplates) {
+                Text("1行に1つ入力し、適用を押してください。過去の記録は変更されません。")
                     .font(.caption).foregroundColor(.secondary)
-                TextEditor(text: $templateText)
+                TextEditor(text: $templateDraft)
                     .frame(minHeight: 100)
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.4)))
                     .accessibilityIdentifier("hunter.templates")
+                HStack {
+                    Button("キャンセル") { showTemplates = false }
+                    Spacer()
+                    Button("定型句を適用") {
+                        templateText = GuardNoteTemplates.normalized(templateDraft).joined(separator: "\n")
+                        showTemplates = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("hunter.applyTemplates")
+                }
+            }
+            .onChange(of: showTemplates) { expanded in
+                if expanded { templateDraft = templateText }
             }
         }
     }
@@ -981,6 +1009,13 @@ private struct HunterDiarySheet: View {
         note = report.note
         selectedChips = report.chips
         original = report
+    }
+
+    /// 警告は入力禁止ではなく確認対象。右上の保存から一貫して操作できる。
+    private func requestSave() {
+        if viewModel.guardReportError(draft) != nil { showError = true }
+        else if viewModel.guardWarnings(for: draft).isEmpty { save() }
+        else { showWarningConfirmation = true }
     }
 
     /// 証言を保存して一覧を更新し、連続した入力を可能にする。
