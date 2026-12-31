@@ -154,7 +154,7 @@ struct DiscussionPresentation {
                         case nil: row.values[column] = "未報告"
                         }
                         let warnings = session.guardWarnings(for: report)
-                        row.values[column + 1] = (warnings.isEmpty ? "" : "⚠") + (report.hasMemo ? "📝" : "")
+                        row.values[column + 1] = (warnings.isEmpty ? "" : "⚠") + report.memoPreview
                     }
                 default: break
                 }
