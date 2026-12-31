@@ -720,7 +720,6 @@ private struct HunterDiarySheet: View {
     @State private var showDiscard = false
     @State private var showClear = false
     @State private var showError = false
-    @State private var showWarningConfirmation = false
     @State private var showTemplates = false
     @State private var templateDraft = ""
 
@@ -777,7 +776,7 @@ private struct HunterDiarySheet: View {
                 }
                 if editable {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("保存") { requestSave() }
+                        Button("保存") { save() }
                             .disabled(!dirty || viewModel.guardReportError(draft) != nil)
                             .accessibilityIdentifier("hunter.save")
                     }
@@ -800,12 +799,6 @@ private struct HunterDiarySheet: View {
             }
             Button("キャンセル", role: .cancel) {}
         } message: { Text("護衛先・定型句・メモをすべて削除します。") }
-        .alert("警告のある報告を保存しますか？", isPresented: $showWarningConfirmation) {
-            Button("警告を承知して保存") { save() }
-            Button("キャンセル", role: .cancel) {}
-        } message: {
-            Text(viewModel.guardWarnings(for: draft).map(\.rawValue).joined(separator: "\n"))
-        }
         .alert("保存できません", isPresented: $showError) {
             Button("OK", role: .cancel) {}
         } message: { Text(viewModel.guardReportError(draft) ?? "現在のCO状態を確認してください。") }
@@ -1011,14 +1004,7 @@ private struct HunterDiarySheet: View {
         original = report
     }
 
-    /// 警告は入力禁止ではなく確認対象。右上の保存から一貫して操作できる。
-    private func requestSave() {
-        if viewModel.guardReportError(draft) != nil { showError = true }
-        else if viewModel.guardWarnings(for: draft).isEmpty { save() }
-        else { showWarningConfirmation = true }
-    }
-
-    /// 証言を保存して一覧を更新し、連続した入力を可能にする。
+    /// 警告は表示に留め、通常の保存操作で証言を記録する。構造的なエラーのみ拒否する。
     private func save() {
         if viewModel.saveGuardReport(draft) { load(day) } else { showError = true }
     }
