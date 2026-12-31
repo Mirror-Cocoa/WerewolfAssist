@@ -3,6 +3,48 @@ import Foundation
 @testable import HyperWerewolfSupporter
 
 final class DiscussionViewModelTests: XCTestCase {
+    /// 日付移動・訂正・撤回に追従し、座席・結果表・CO管理用の警告を同期する。
+    func testContradictionPresentationUpdatesWithoutChangingResultValues() async throws {
+        try await MainActor.run {
+            let session = try TestFixtures.session()
+            let ids = session.state.players.map { $0.id }
+            let a = ids[0], b = ids[1], c = ids[2]
+            let model = DiscussionViewModel(session: session)
+            model.selectRole(.fortune)
+            XCTAssertEqual(model.tapSeat(a), .updated)
+            model.selectAction(.black)
+            XCTAssertTrue(model.dropFortune(from: a, to: b))
+            model.beginDayDeaths()
+            XCTAssertTrue(model.finishDayDeaths(.init(day: 1, hang: .noDeath, nightVictims: [b]), advance: true))
+            let rowID = DiscussionResultRowID.claimant(.fortune, a)
+            XCTAssertEqual(model.presentation.seats.first { $0.id == a }?.contradictionLabel, "⚠要確認")
+            XCTAssertNil(model.presentation.seats.first { $0.id == b }?.contradictionLabel)
+            XCTAssertEqual(model.presentation.resultRows.first { $0.id == rowID }?.status, "⚠要確認")
+            XCTAssertEqual(model.presentation.resultRows.first { $0.id == rowID }?.values[2], "黒")
+            XCTAssertTrue(model.dropFortune(from: a, to: c))
+            XCTAssertEqual(model.presentation.contradictions.count, 2)
+            XCTAssertEqual(model.presentation.seats.first { $0.id == a }?.contradictionLabel, "⚠破綻")
+            XCTAssertEqual(model.presentation.resultRows.first { $0.id == rowID }?.status, "⚠破綻")
+            model.requestDay(1)
+            XCTAssertEqual(model.presentation.contradictions.count, 2, "過去日を表示しても最新日までの記録を評価する")
+            model.beginDayDeaths()
+            XCTAssertTrue(model.finishDayDeaths(.init(day: 1, hang: .noDeath, nightVictims: []), advance: false))
+            XCTAssertEqual(model.presentation.contradictions.count, 1)
+            XCTAssertTrue(model.withdrawCO(playerID: a, role: .fortune))
+            XCTAssertTrue(model.presentation.contradictions.isEmpty)
+            XCTAssertNil(model.presentation.seats.first { $0.id == a }?.contradictionLabel)
+            XCTAssertEqual(model.presentation.resultRows.first { $0.id == rowID }?.status, "撤回・1日目")
+            XCTAssertEqual(model.presentation.resultRows.first { $0.id == rowID }?.values[4], "黒")
+            XCTAssertTrue(model.reactivateCO(playerID: a, role: .fortune))
+            XCTAssertEqual(model.presentation.resultRows.first { $0.id == rowID }?.status, "⚠破綻・再CO")
+            model.requestDay(2)
+            model.selectAction(.white)
+            XCTAssertTrue(model.dropFortune(from: a, to: c))
+            XCTAssertTrue(model.presentation.contradictions.isEmpty)
+            XCTAssertEqual(model.presentation.resultRows.first { $0.id == rowID }?.status, "再CO")
+        }
+    }
+
     /// 4人以上のCO登録と、許可されない占いドラッグ・結果表の更新を検証する。
     func testCOAndFortuneDragRulesUpdatePresentation() async throws {
         try await MainActor.run {
