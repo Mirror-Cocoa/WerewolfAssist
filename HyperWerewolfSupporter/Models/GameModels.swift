@@ -111,6 +111,29 @@ struct GuardReport: Codable, Equatable {
 
     var hasMemo: Bool { !note.isEmpty || !chips.isEmpty }
     var isEmpty: Bool { claim == nil && !hasMemo }
+
+    /// 結果表には自由記述を優先して先頭4書記素を表示し、なければ定型句を使う。全文は日記に残す。
+    var memoPreview: String {
+        let freeText = note.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        let text = freeText.isEmpty ? chips.joined(separator: "／") : freeText
+        return text.count > 4 ? String(text.prefix(4)) + "…" : text
+    }
+}
+
+/// 定型句の設定と報告の文言スナップショットを区別する。
+enum GuardNoteTemplates {
+    /// 入力行の空白と重複を除き、入力順を保つ。
+    static func normalized(_ text: String) -> [String] {
+        var seen = Set<String>()
+        return text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    /// 現在の候補から外れた選択済み文言は、当該報告の履歴としてのみ扱う。
+    static func historical(_ selected: [String], templates: [String]) -> [String] {
+        selected.filter { !templates.contains($0) }
+    }
 }
 
 /// 不自然な証言は拒否せず、記録後も現在の村情報から再計算する。
