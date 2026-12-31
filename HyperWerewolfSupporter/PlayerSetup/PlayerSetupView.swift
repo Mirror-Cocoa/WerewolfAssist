@@ -89,15 +89,17 @@ struct PlayerSetupView: View {
                 .font(.caption)
                 .foregroundColor(.secondary)
 
-            // 配置の前後で候補の並び順を変えず、続けてタップしたい人が移動しないようにする。
-            List {
-                ForEach(viewModel.state.registry.players, id: \.id) { player in
-                    participantRow(player)
-                        .listRowInsets(EdgeInsets(top: 3, leading: 4, bottom: 3, trailing: 4))
-                        .listRowSeparator(.hidden)
+            // Listのセル独自の長押し・ドラッグ認識と競合しないよう、候補チップを直接スクロール領域に配置する。
+            // 配置の前後で並び順・UUID・タップ操作を維持し、整列した候補を長押しで席へ移せるようにする。
+            ScrollView {
+                LazyVStack(spacing: 6) {
+                    ForEach(viewModel.state.registry.players, id: \.id) { player in
+                        participantRow(player)
+                    }
                 }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 3)
             }
-            .listStyle(.plain)
             .accessibilityIdentifier("setup.list")
         }
     }
@@ -116,11 +118,11 @@ struct PlayerSetupView: View {
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(
             returnTargeted ? Color.accentColor : Color.secondary.opacity(0.5),
             style: StrokeStyle(lineWidth: returnTargeted ? 2 : 1, dash: [4, 3])
-        ))
+        ).allowsHitTesting(false))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
         .onDrop(of: [UTType.text], isTargeted: $returnTargeted) { providers in
-            PlayerSetupDrag.receive(providers, scope: viewModel.dragScope) { id in
+            PlayerSetupDrag.receive(providers, scope: viewModel.dragScope, destination: "return") { id in
                 viewModel.removePlayerFromSeat(id: id)
             }
         }
@@ -195,7 +197,8 @@ struct PlayerSetupView: View {
             .background(isSelected ? Color.accentColor.opacity(0.08) : Color(.secondarySystemBackground),
                         in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(
-                isSelected ? Color.accentColor.opacity(0.6) : Color.secondary.opacity(0.18), lineWidth: 1))
+                isSelected ? Color.accentColor.opacity(0.6) : Color.secondary.opacity(0.18), lineWidth: 1)
+                .allowsHitTesting(false))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -232,6 +235,7 @@ private struct PlayerSetupBoard: View {
                     .overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1))
                     .frame(width: outerRect.width, height: outerRect.height)
                     .position(x: outerRect.midX, y: outerRect.midY)
+                    .allowsHitTesting(false)
                     .accessibilityHidden(true)
 
                 ForEach(frames.indices, id: \.self) { index in
@@ -267,7 +271,7 @@ private struct PlayerSetupSeat: View {
             } else {
                 draggableTile
                     .onDrop(of: [UTType.text], isTargeted: $isTargeted) { providers in
-                        PlayerSetupDrag.receive(providers, scope: viewModel.dragScope) { id in
+                        PlayerSetupDrag.receive(providers, scope: viewModel.dragScope, destination: "seat.\(index)") { id in
                             viewModel.placePlayer(id: id, at: index)
                         }
                     }
@@ -310,7 +314,8 @@ private struct PlayerSetupSeat: View {
         .frame(width: size.width, height: size.height)
         .background(tileColor)
         .overlay(Rectangle().strokeBorder(isTargeted ? Color.accentColor : .black,
-                                          lineWidth: isTargeted ? 3 : 1))
+                                          lineWidth: isTargeted ? 3 : 1)
+            .allowsHitTesting(false))
         .contentShape(Rectangle())
     }
 
@@ -328,22 +333,51 @@ private struct PlayerSetupSeat: View {
 private enum PlayerSetupDrag {
     /// 他アプリの通常の文字列と誤認しないよう、専用プレフィックスと画面内のスコープを含める。
     static func provider(for id: UUID, scope: UUID) -> NSItemProvider {
-        NSItemProvider(object: "werewolf-seat:\(scope.uuidString):\(id.uuidString)" as NSString)
+        #if DEBUG
+        print("[初期配置] drag started")
+        #endif
+        return NSItemProvider(object: "werewolf-seat:\(scope.uuidString):\(id.uuidString)" as NSString)
     }
 
     /// 1件だけ受け取り、現在のスコープのUUIDとして解釈できる場合だけメインスレッド上でモデルに渡す。
     /// キャンセル・デコード失敗・未知のペイロードでは割当を変更しない。
-    static func receive(_ providers: [NSItemProvider], scope: UUID,
-                        apply: @escaping @MainActor (UUID) -> Void) -> Bool {
+    /// Debugでは個人名やUUIDを記録せず、ドロップ受付・デコード・モデルの受理を切り分ける。
+    static func receive(_ providers: [NSItemProvider], scope: UUID, destination: String,
+                        apply: @escaping @MainActor (UUID) -> Bool) -> Bool {
+        #if DEBUG
+        print("[初期配置] drop received destination=\(destination) count=\(providers.count)")
+        #endif
         guard providers.count == 1, let provider = providers.first,
-              provider.canLoadObject(ofClass: NSString.self) else { return false }
+              provider.canLoadObject(ofClass: NSString.self) else {
+            #if DEBUG
+            print("[初期配置] drop rejected: unsupported provider")
+            #endif
+            return false
+        }
         let prefix = "werewolf-seat:\(scope.uuidString):"
         _ = provider.loadObject(ofClass: NSString.self) { object, _ in
-            guard let token = object as? NSString else { return }
+            guard let token = object as? NSString else {
+                #if DEBUG
+                print("[初期配置] drop rejected: decoding failed")
+                #endif
+                return
+            }
             let value = String(token)
             guard value.hasPrefix(prefix),
-                  let id = UUID(uuidString: String(value.dropFirst(prefix.count))) else { return }
-            DispatchQueue.main.async { apply(id) }
+                  let id = UUID(uuidString: String(value.dropFirst(prefix.count))) else {
+                #if DEBUG
+                print("[初期配置] drop rejected: invalid payload")
+                #endif
+                return
+            }
+            DispatchQueue.main.async {
+                #if DEBUG
+                let accepted = apply(id)
+                print("[初期配置] drop applied destination=\(destination) accepted=\(accepted)")
+                #else
+                _ = apply(id)
+                #endif
+            }
         }
         return true
     }

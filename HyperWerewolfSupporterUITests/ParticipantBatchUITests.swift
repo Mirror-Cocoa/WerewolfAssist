@@ -155,14 +155,43 @@ final class ParticipantBatchUITests: XCTestCase {
         waitFor(NSPredicate(format: "exists == true AND value == %@", value), element: seat, file: file, line: line)
     }
 
-    /// ネイティブのドラッグ認識を通し、実際のドロップ先の中心で指を離す。
+    /// 両端の表示領域が安定してから、画面上の中心間を1回だけネイティブの長押しドラッグで移動する。
+    /// AXの推定activation pointを使わず、失敗時に開始・終了位置の妥当性を確認できるようにする。
     @MainActor
     private func drag(_ source: XCUIElement, to target: XCUIElement,
                       file: StaticString = #filePath, line: UInt = #line) {
-        let ready = NSPredicate(format: "exists == true AND hittable == true")
+        let app = XCUIApplication()
+        var previous: [CGRect]?
+        let ready = NSPredicate { _, _ in
+            guard source.exists, target.exists, source.isHittable, target.isHittable else {
+                previous = nil
+                return false
+            }
+            let frames = [source.frame, target.frame]
+            let viewport = app.frame.insetBy(dx: -1, dy: -1)
+            guard frames.allSatisfy({ !$0.isEmpty && !$0.isInfinite && viewport.contains($0) }) else {
+                previous = nil
+                return false
+            }
+            defer { previous = frames }
+            guard let previous else { return false }
+            return zip(frames, previous).allSatisfy { current, prior in
+                abs(current.minX - prior.minX) < 1 && abs(current.minY - prior.minY) < 1
+                    && abs(current.width - prior.width) < 1 && abs(current.height - prior.height) < 1
+            }
+        }
         waitFor(ready, element: source, file: file, line: line)
-        waitFor(ready, element: target, file: file, line: line)
-        source.press(forDuration: 1, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.3)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "初期配置・ドラッグ直前"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        let attachment = XCTAttachment(string: "source=\(source.identifier) frame=\(source.frame) target=\(target.identifier) frame=\(target.frame)")
+        attachment.name = "初期配置・ドラッグ座標"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let start = source.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 
     /// テスト専用の名簿で独立して起動し、Releaseでは実際の名簿を変更しない。
@@ -171,12 +200,17 @@ final class ParticipantBatchUITests: XCTestCase {
         continueAfterFailure = false
         #if DEBUG
         let app = XCUIApplication()
-        XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["--ui-testing", "--ui-fixture=\(fixture)"]
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: timeout))
         let portrait = NSPredicate { _, _ in
-            !app.frame.isEmpty && app.frame.height > app.frame.width
+            let frame = app.frame
+            return !frame.isEmpty && !frame.isInfinite && frame.height > frame.width
+        }
+        // 起動済みの画面が縦向きなら回転要求を省き、必要な場合だけ端末を縦向きに戻す。
+        let initialPortrait = XCTNSPredicateExpectation(predicate: portrait, object: app)
+        if XCTWaiter().wait(for: [initialPortrait], timeout: 5) != .completed {
+            XCUIDevice.shared.orientation = .portrait
         }
         waitFor(portrait, element: app)
         return app

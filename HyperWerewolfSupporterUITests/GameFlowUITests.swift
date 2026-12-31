@@ -747,12 +747,14 @@ final class GameFlowUITests: XCTestCase {
         continueAfterFailure = false
         #if DEBUG
         let app = XCUIApplication()
-        XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["--ui-testing", "--ui-fixture=\(fixture.rawValue)"]
         app.launch()
-        // 実機では起動直後にアクセシビリティ要素が見つかっても座標が未確定の場合がある。
-        // フォアグラウンドと縦向きの表示領域が確定してからボタンの操作可否を確認する。
+        // 起動前に回転を要求するとシミュレータの準備中に確認がタイムアウトすることがある。
+        // フォアグラウンドで有効な縦向き領域が得られれば不要な回転をせず、横向きの場合のみ戻す。
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: uiWaitTimeout), "アプリがフォアグラウンドで起動すること")
+        if !waitForOrientation(in: app, landscape: false) {
+            XCUIDevice.shared.orientation = .portrait
+        }
         XCTAssertTrue(waitForOrientation(in: app, landscape: false, timeout: uiWaitTimeout), "縦持ちで起動できること")
         assertHittable(app.buttons["title.startGame"])
         return app
