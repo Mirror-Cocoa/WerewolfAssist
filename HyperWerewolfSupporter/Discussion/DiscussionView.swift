@@ -97,6 +97,7 @@ struct DiscussionView: View {
                     Rectangle()
                         .fill(Color(uiColor: .separator))
                         .frame(width: trailing ? 1 : nil, height: trailing ? nil : 1)
+                        .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
                 .shadow(color: .black.opacity(0.15), radius: 8,
@@ -624,43 +625,21 @@ private struct COManagementPane: View {
                     .accessibilityHidden(true)
                 Text(DiscussionRoleStyle.name(claim.role) + (claim.isActive ? "・CO中" : "・撤回済み"))
                     .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("co.status.\(claim.role)")
             }
             if claim.role == .hunter {
-                Button("狩人日記を開く") { showHunterDiary = true }
-                    .buttonStyle(COActionButtonStyle())
-                    .accessibilityIdentifier("co.hunterDiary")
-            }
-            if claim.isActive {
-                Button {
-                    applyChange(viewModel.withdrawCO(playerID: playerID, role: claim.role))
-                } label: {
-                    Text("COを撤回する")
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
+                actionButton("狩人日記を開く", identifier: "co.hunterDiary") {
+                    showHunterDiary = true
                 }
-                .buttonStyle(COActionButtonStyle())
-                .accessibilityIdentifier("co.withdraw.\(claim.role)")
-            } else {
-                Button {
-                    applyChange(viewModel.reactivateCO(playerID: playerID, role: claim.role))
-                } label: {
-                    Text("再COする")
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .buttonStyle(COActionButtonStyle())
-                .accessibilityIdentifier("co.reactivate.\(claim.role)")
             }
-            Button(role: .destructive) {
+            actionButton(claim.isActive ? "COを撤回する" : "再COする",
+                         identifier: claim.isActive ? "co.withdraw.\(claim.role)" : "co.reactivate.\(claim.role)") {
+                toggleCO(claim)
+            }
+            actionButton("誤登録として削除する", identifier: "co.delete.\(claim.role)", destructive: true) {
                 pendingDelete = claim.role
                 showDeleteConfirmation = true
-            } label: {
-                Text("誤登録として削除する")
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            .buttonStyle(COActionButtonStyle(destructive: true))
-            .accessibilityIdentifier("co.delete.\(claim.role)")
 
             if let history = claim.history, !history.isEmpty {
                 Text(history.map { "\($0.day)日目：\($0.isActive ? "CO" : "撤回")" }.joined(separator: " → "))
@@ -682,33 +661,47 @@ private struct COManagementPane: View {
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
     }
 
+    /// ButtonStyleの外側ではなくButton自身のラベルに描画・タップ領域を定義する。
+    /// 文字以外の余白も含めて最小44ptの矩形を標準のButtonとして操作できるようにする。
+    private func actionButton(_ title: String, identifier: String, destructive: Bool = false,
+                              action: @escaping () -> Void) -> some View {
+        Button(role: destructive ? .destructive : nil, action: action) {
+            Text(title)
+                .foregroundColor(destructive ? .red : .accentColor)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(
+                    destructive ? Color.red.opacity(0.15) : Color(uiColor: .tertiarySystemFill),
+                    in: RoundedRectangle(cornerRadius: 16)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+    }
+
+    /// 現在のCO状態に対応する操作だけを実行し、モデルへの到達と受理結果をDebugログに残す。
+    private func toggleCO(_ claim: RoleCO) {
+        #if DEBUG
+        print("[CO管理] action=\(claim.isActive ? "withdraw" : "reactivate") role=\(claim.role)")
+        #endif
+        let accepted = claim.isActive
+            ? viewModel.withdrawCO(playerID: playerID, role: claim.role)
+            : viewModel.reactivateCO(playerID: playerID, role: claim.role)
+        #if DEBUG
+        print("[CO管理] accepted=\(accepted) role=\(claim.role)")
+        #endif
+        applyChange(accepted)
+    }
+
     /// モデルが操作を拒否した場合にのみ警告を出し、元の状態を表示する。
     private func applyChange(_ accepted: Bool) {
         if !accepted { showError = true }
     }
 }
-
-/// CO管理の操作領域と背景の寸法を一致させ、ScrollView内でも余白を含む行全体を押せるようにする。
-private struct COActionButtonStyle: ButtonStyle {
-    var destructive = false
-
-    /// 標準のborderedスタイルに描画領域とヒット領域の決定を委ねず、同じ矩形に揃える。
-    /// 文字が折り返されても最小44ptのタップ領域と押下時の視覚フィードバックを維持する。
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundColor(destructive ? .red : .accentColor)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background(
-                destructive ? Color.red.opacity(0.15) : Color(uiColor: .tertiarySystemFill),
-                in: RoundedRectangle(cornerRadius: 16)
-            )
-            .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.55 : 1)
-    }
-}
-
 
 /// 狩人CO管理から開く日記。編集内容は保存まで対戦の正本を更新しない。
 @MainActor
