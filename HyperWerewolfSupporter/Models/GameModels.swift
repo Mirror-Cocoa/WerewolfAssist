@@ -122,6 +122,92 @@ enum GuardWarning: String, CaseIterable {
     case targetDied = "護衛先が翌朝死亡（要確認）"
 }
 
+/// 報告日と対象UUIDを保持する。名前の短縮や座席番号は判定のキーにしない。
+struct ContradictionEvidence: Equatable {
+    let day: Int
+    let targetID: UUID
+}
+
+/// 明示ルールで成立しない証言と、死因等の追加確認を要する証言を区別する。
+enum ContradictionKind: Equatable {
+    case tooManyBlackTargets(count: Int, wolfLimit: Int)
+    case blackTargetNightDeath(deathDay: Int)
+
+    /// 警告の強さは真の役職・陣営の認定とは独立する。
+    var isContradiction: Bool {
+        if case .tooManyBlackTargets = self { return true }
+        return false
+    }
+}
+
+/// COごとの警告。保存せず、最新の証言・死亡記録・配役から再計算する。
+struct ContradictionWarning: Equatable {
+    let claimantID: UUID
+    let role: Role
+    let kind: ContradictionKind
+    let evidence: [ContradictionEvidence]
+
+    /// 色に頼らず警告の種類を短い文字で示す。
+    var shortLabel: String { kind.isContradiction ? "⚠破綻" : "⚠要確認" }
+
+    /// 前提と理由を明示し、夜間死亡を人狼襲撃と断定しない。
+    var explanation: String {
+        switch kind {
+        case .tooManyBlackTargets(let count, let wolfLimit):
+            return "黒判定の対象が\(count)人ですが、配役上の人狼は\(wolfLimit)人です。通常の白黒判定では、このCOの黒判定をすべて真とすることはできません。"
+        case .blackTargetNightDeath(let deathDay):
+            return "黒判定の対象が\(deathDay)日目の朝に死亡しています。夜間死亡だけでは襲撃・呪殺等を区別できないため、死因を確認してください。"
+        }
+    }
+}
+
+/// 通常の黒＝人狼という配役前提で、入力された公開情報だけを照合する。
+/// 不整合があってもGameStateを変更せず、秘密役職や死亡原因も推定しない。
+enum ContradictionEngine {
+    /// 現役の各COを独立に検証する。撤回済みの記録は履歴として残し、再COで再検証する。
+    static func evaluate(state: GameState, regulation: VillageRegulation) -> [ContradictionWarning] {
+        let wolfLimit = regulation.count(of: .werewolf)
+        var warnings: [ContradictionWarning] = []
+        for claim in state.roleCOs where claim.isActive {
+            let results: [ContradictionEvidence]
+            switch claim.role {
+            case .fortune:
+                results = state.fortuneResults.filter { $0.from == claim.playerId && $0.result == .black }
+                    .map { ContradictionEvidence(day: $0.day, targetID: $0.to) }
+            case .spirit:
+                results = state.spiritResults.filter { $0.from == claim.playerId && $0.result == .black }
+                    .map { ContradictionEvidence(day: $0.day, targetID: $0.to) }
+            default: continue
+            }
+            // 各対象について最初の現存する黒判定を証拠にする。同一人物の複数件を人数に加算しない。
+            var seen = Set<UUID>()
+            let distinct = results.sorted {
+                ($0.day, $0.targetID.uuidString) < ($1.day, $1.targetID.uuidString)
+            }.filter { seen.insert($0.targetID).inserted }
+            if distinct.count > wolfLimit {
+                warnings.append(ContradictionWarning(
+                    claimantID: claim.playerId, role: claim.role,
+                    kind: .tooManyBlackTargets(count: distinct.count, wolfLimit: wolfLimit),
+                    evidence: distinct
+                ))
+            }
+            // 現在の夜間死亡記録は複数死体の死因を区別しない。
+            // 黒報告日と同日またはそれ以降の朝に死亡した対象を確認候補にする。報告日を能力実行日とはみなさない。
+            if claim.role == .fortune {
+                for evidence in distinct {
+                    guard let death = state.players.first(where: { $0.id == evidence.targetID })?.death,
+                          death.cause == .killed, evidence.day <= death.day else { continue }
+                    warnings.append(ContradictionWarning(
+                        claimantID: claim.playerId, role: claim.role,
+                        kind: .blackTargetNightDeath(deathDay: death.day), evidence: [evidence]
+                    ))
+                }
+            }
+        }
+        return warnings
+    }
+}
+
 /// 一括追加前の確認内容。入力行の番号を残し、どこを直せば保存できるか案内する。
 struct ParticipantBatchPreview {
     let names: [String]
