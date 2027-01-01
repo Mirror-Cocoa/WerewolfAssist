@@ -185,6 +185,18 @@ struct DiscussionBoardView: View {
             }
         }
         .overlay(Rectangle().strokeBorder(Color.black, lineWidth: 0.8))
+        // 座席サイズやタップ領域を変えず、警告のある報告者に印を付ける。
+        .overlay(alignment: .topTrailing) {
+            if seat.contradictionLabel != nil {
+                Text("⚠")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundColor(.black)
+                    .padding(1)
+                    .background(Color.orange, in: RoundedRectangle(cornerRadius: 2))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 
     /// 現役COと撤回済みCOを区別し、撤回済み判定を含む情報を表示する。
@@ -225,6 +237,7 @@ struct DiscussionBoardView: View {
         parts += seat.withdrawnRoles.map { DiscussionRoleStyle.name($0) + " 撤回済み" }
         if let cause = seat.deathCause { parts.append(cause == .hang ? "吊り" : "噛み") }
         if !seat.resultSummary.isEmpty { parts.append(seat.resultSummary) }
+        if let warning = seat.contradictionLabel { parts.append(warning) }
         return parts.joined(separator: "、")
     }
 
@@ -688,6 +701,8 @@ struct DiscussionResultTableView<Corner: View>: View {
                 cellTint(row, header: header)
                 if selected { Color.blue.opacity(row.id == .days ? 0.15 : 0.07) }
                 if case .claimant(.hunter, _) = row.id, cell.column > 0, cell.text.contains("⚠") {
+                    Color.orange.opacity(0.26)
+                } else if cell.column == 0, row.status?.hasPrefix("⚠") == true {
                     Color.orange.opacity(0.26)
                 }
             }
