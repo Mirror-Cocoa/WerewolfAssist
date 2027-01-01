@@ -16,6 +16,8 @@ struct GameState: Codable {
     var youPlayerId: UUID?
     var fortuneResults: [FortuneResult] = []
     var spiritResults: [SpiritResult] = []
+    // 旧保存データとの互換性を保ち、個人メモ・結果メモは対戦単位で保持する。
+    var discussionMemos: DiscussionMemoStore? = nil
     // 旧保存データにキーがなくても読み込めるようOptionalとする。
     var guardReports: [GuardReport]? = nil
     var roleCOs: [RoleCO] = []
@@ -109,31 +111,14 @@ struct GuardReport: Codable, Equatable {
     // 過去のメモをテンプレートの改名で変えないため、記録時の文言を保存する。
     let chips: [String]
 
-    var hasMemo: Bool { !note.isEmpty || !chips.isEmpty }
+    /// 自由記述とチップの保存形式は変えず、共通メモの表示規則を利用する。
+    var memo: DiscussionMemo { DiscussionMemo(note: note, chips: chips) }
+
+    var hasMemo: Bool { !memo.isEmpty }
     var isEmpty: Bool { claim == nil && !hasMemo }
 
-    /// 結果表には自由記述を優先して先頭4書記素を表示し、なければ定型句を使う。全文は日記に残す。
-    var memoPreview: String {
-        let freeText = note.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        let text = freeText.isEmpty ? chips.joined(separator: "／") : freeText
-        return text.count > 4 ? String(text.prefix(4)) + "…" : text
-    }
-}
-
-/// 定型句の設定と報告の文言スナップショットを区別する。
-enum GuardNoteTemplates {
-    /// 入力行の空白と重複を除き、入力順を保つ。
-    static func normalized(_ text: String) -> [String] {
-        var seen = Set<String>()
-        return text.components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty && seen.insert($0).inserted }
-    }
-
-    /// 現在の候補から外れた選択済み文言は、当該報告の履歴としてのみ扱う。
-    static func historical(_ selected: [String], templates: [String]) -> [String] {
-        selected.filter { !templates.contains($0) }
-    }
+    /// 結果表には自由記述または選択文言の先頭4書記素を表示する。
+    var memoPreview: String { memo.preview }
 }
 
 /// 不自然な証言は拒否せず、記録後も現在の村情報から再計算する。
@@ -506,11 +491,16 @@ final class GameSession {
         }) else { return false }
         state.roleCOs.remove(at: index)
         switch role {
-        case .fortune: state.fortuneResults.removeAll { $0.from == playerID }
-        case .spirit: state.spiritResults.removeAll { $0.from == playerID }
+        case .fortune:
+            state.fortuneResults.removeAll { $0.from == playerID }
+            state.discussionMemos?.removeResultMemos(kind: .fortune, reporterID: playerID)
+        case .spirit:
+            state.spiritResults.removeAll { $0.from == playerID }
+            state.discussionMemos?.removeResultMemos(kind: .spirit, reporterID: playerID)
         case .hunter: state.guardReports?.removeAll { $0.from == playerID }
         default: break
         }
+        if state.discussionMemos?.isEmpty == true { state.discussionMemos = nil }
         return true
     }
 
@@ -540,6 +530,45 @@ final class GameSession {
         return true
     }
 
+    /// 対戦内で指定した評価対象に属するメモだけを読む。
+    /// 対象変更で表示から外れた結果メモも、元のキーから参照できる。
+    func memo(for key: DiscussionMemoKey) -> DiscussionMemo? {
+        state.discussionMemos?.memo(for: key)
+    }
+
+    /// 個人または実在する結果へのメモを保存・訂正する。判定や警告は一切変更しない。
+    /// CO撤回は結果を残すため、評価メモも本人のCO状態とは独立して編集できる。
+    /// 対象変更時にメモを別人へ自動移送せず、元の対象への記録を保持する。
+    @discardableResult
+    func recordMemo(_ memo: DiscussionMemo?, for key: DiscussionMemoKey) -> Bool {
+        let isDeletion = memo?.isEmpty ?? true
+        if isDeletion {
+            // 結果訂正で表示から外れたメモも、元のキーから明示的に削除できる。
+            guard self.memo(for: key) != nil else { return false }
+        } else {
+            switch key {
+            case .participant(let playerID, let day):
+                guard player(id: playerID) != nil, (1...latestDay).contains(day) else { return false }
+            case .result(let kind, let reporterID, let targetID, let day):
+                guard (1...latestDay).contains(day) else { return false }
+                switch kind {
+                case .fortune:
+                    guard state.fortuneResults.contains(where: {
+                        $0.from == reporterID && $0.to == targetID && $0.day == day
+                    }) else { return false }
+                case .spirit:
+                    guard state.spiritResults.contains(where: {
+                        $0.from == reporterID && $0.to == targetID && $0.day == day
+                    }) else { return false }
+                }
+            }
+        }
+        var store = state.discussionMemos ?? DiscussionMemoStore()
+        guard store.set(memo, for: key) else { return false }
+        state.discussionMemos = store.isEmpty ? nil : store
+        return true
+    }
+
     /// 指定夜の証言を返す。未報告の補足と明示的な護衛なしを区別する。
     func guardReport(from: UUID, nightDay: Int) -> GuardReport? {
         state.guardReports?.first { $0.from == from && $0.nightDay == nightDay }
@@ -552,7 +581,7 @@ final class GameSession {
         if case .protected(let id)? = report.claim, player(id: id) == nil {
             return "参加者が見つかりません。"
         }
-        guard report.note.count <= 500 else { return "メモは500文字以内です。" }
+        guard report.note.count <= DiscussionMemo.maximumNoteCharacters else { return "メモは500文字以内です。" }
         return nil
     }
 

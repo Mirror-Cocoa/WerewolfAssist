@@ -741,7 +741,7 @@ private struct HunterDiarySheet: View {
     let playerID: UUID
     @Environment(\.dismiss) private var dismiss
     // テンプレート変更は次戦でも使う個人設定。報告自体には記録時の文言を保持する。
-    @AppStorage("hunterDiary.noteTemplates") private var templateText = "怪しい\n正しそう\nおかしい\n要確認\n矛盾"
+    @AppStorage(DiscussionMemoTemplates.storageKey) private var templateText = DiscussionMemoTemplates.defaultText
     @State private var day: Int
     @State private var claim: GuardClaim?
     @State private var note: String

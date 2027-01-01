@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		39335B1521FCC10200268CB4 /* 851MkPOP_001.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 39335B1421FCC10000268CB4 /* 851MkPOP_001.ttf */; };
 		393F656E3063F2A3002273EF /* GameModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 393F656D3063F2A3002273EF /* GameModels.swift */; };
+		A91240000000000000000001 /* DiscussionMemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91240000000000000000002 /* DiscussionMemo.swift */; };
 		A91C15000000000000150001 /* VillageRegulation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C15000000000000150002 /* VillageRegulation.swift */; };
 		395409A420E273650067E806 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 395409A320E273650067E806 /* Assets.xcassets */; };
 		395409A720E273650067E806 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 395409A520E273650067E806 /* LaunchScreen.storyboard */; };
@@ -24,6 +25,7 @@
 		A91C180000000000000000C8 /* TestFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C18000000000000000064 /* TestFixtures.swift */; };
 		A91C180000000000000000C9 /* PlayerRegistryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C18000000000000000065 /* PlayerRegistryTests.swift */; };
 		A91C180000000000000000CA /* GameSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C18000000000000000066 /* GameSessionTests.swift */; };
+		A91240000000000000000003 /* DiscussionMemoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91240000000000000000004 /* DiscussionMemoTests.swift */; };
 		A91C180000000000000000CB /* DiscussionTimerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C18000000000000000067 /* DiscussionTimerTests.swift */; };
 		A91C180000000000000000CC /* ParticipantRegistrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C18000000000000000068 /* ParticipantRegistrationTests.swift */; };
 		A91C180000000000000000CD /* PlayerSetupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91C18000000000000000069 /* PlayerSetupTests.swift */; };
@@ -80,6 +82,7 @@
 /* Begin PBXFileReference section */
 		39335B1421FCC10000268CB4 /* 851MkPOP_001.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = 851MkPOP_001.ttf; sourceTree = "<group>"; };
 		393F656D3063F2A3002273EF /* GameModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameModels.swift; sourceTree = "<group>"; };
+		A91240000000000000000002 /* DiscussionMemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionMemo.swift; sourceTree = "<group>"; };
 		A91C15000000000000150002 /* VillageRegulation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VillageRegulation.swift; sourceTree = "<group>"; };
 		3954099920E273650067E806 /* HyperWerewolfSupporter.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HyperWerewolfSupporter.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		395409A320E273650067E806 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -98,6 +101,7 @@
 		A91C18000000000000000064 /* TestFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestFixtures.swift; sourceTree = "<group>"; };
 		A91C18000000000000000065 /* PlayerRegistryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerRegistryTests.swift; sourceTree = "<group>"; };
 		A91C18000000000000000066 /* GameSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSessionTests.swift; sourceTree = "<group>"; };
+		A91240000000000000000004 /* DiscussionMemoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionMemoTests.swift; sourceTree = "<group>"; };
 		A91C18000000000000000067 /* DiscussionTimerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscussionTimerTests.swift; sourceTree = "<group>"; };
 		A91C18000000000000000068 /* ParticipantRegistrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParticipantRegistrationTests.swift; sourceTree = "<group>"; };
 		A91C18000000000000000069 /* PlayerSetupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerSetupTests.swift; sourceTree = "<group>"; };
@@ -152,6 +156,7 @@
 			isa = PBXGroup;
 			children = (
 				393F656D3063F2A3002273EF /* GameModels.swift */,
+				A91240000000000000000002 /* DiscussionMemo.swift */,
 				A91C15000000000000150002 /* VillageRegulation.swift */,
 			);
 			path = Models;
@@ -241,6 +246,7 @@
 				A91C18000000000000000064 /* TestFixtures.swift */,
 				A91C18000000000000000065 /* PlayerRegistryTests.swift */,
 				A91C18000000000000000066 /* GameSessionTests.swift */,
+				A91240000000000000000004 /* DiscussionMemoTests.swift */,
 				A91C18000000000000000067 /* DiscussionTimerTests.swift */,
 				A91C18000000000000000068 /* ParticipantRegistrationTests.swift */,
 				A91C18000000000000000069 /* PlayerSetupTests.swift */,
@@ -422,6 +428,7 @@
 				A91C19000000000000000011 /* WerewolfAssistApp.swift in Sources */,
 				A91C16000000000000000005 /* TitleView.swift in Sources */,
 				393F656E3063F2A3002273EF /* GameModels.swift in Sources */,
+				A91240000000000000000001 /* DiscussionMemo.swift in Sources */,
 				A91C15000000000000150001 /* VillageRegulation.swift in Sources */,
 				39CCFB3621D252960085151E /* AlertPickerView.swift in Sources */,
 				D15C05510000000000000014 /* DiscussionPresentation.swift in Sources */,
@@ -446,6 +453,7 @@
 				A91C180000000000000000C8 /* TestFixtures.swift in Sources */,
 				A91C180000000000000000C9 /* PlayerRegistryTests.swift in Sources */,
 				A91C180000000000000000CA /* GameSessionTests.swift in Sources */,
+				A91240000000000000000003 /* DiscussionMemoTests.swift in Sources */,
 				A91C180000000000000000CB /* DiscussionTimerTests.swift in Sources */,
 				A91C180000000000000000CC /* ParticipantRegistrationTests.swift in Sources */,
 				A91C180000000000000000CD /* PlayerSetupTests.swift in Sources */,
