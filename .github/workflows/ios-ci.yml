@@ -8,7 +8,6 @@ on:
   push:
     branches: [modernization]
 
-# テストにはリポジトリの読み取り権限だけが必要。
 permissions:
   contents: read
 
@@ -18,17 +17,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  xctest:
-    name: XCTest (iOS Simulator)
+  test-shards:
+    name: XCTest / ${{ matrix.group }}
     runs-on: macos-26
-    # UI テストのアプリ起動・画面操作の時間も含める。
     timeout-minutes: 30
+    strategy:
+      # 他グループを中断せず、失敗箇所の結果をすべて取得する。
+      fail-fast: false
+      matrix:
+        group: [unit, co, days-hunter, seat-regulation, participants, dashboard]
     defaults:
       run:
         shell: bash
+    env:
+      TEST_GROUP: ${{ matrix.group }}
 
     steps:
-      # 公式 Action のリリースコミットを固定し、Git の資格情報を残さない。
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -46,8 +50,7 @@ jobs:
             -configuration Debug \
             -showdestinations 2>&1 | tee "$RUNNER_TEMP/ios-ci-results/destinations.txt"
 
-      # ランナーの iPhone 機種名や OS パッチバージョンをハードコードしない。
-      - name: Select compatible iPhone simulator
+      - name: Select compatible iPhone simulator and test group
         id: simulator
         run: |
           set -euo pipefail
@@ -56,14 +59,49 @@ jobs:
             "$RUNNER_TEMP/ios-ci-results/simulators.json" \
             "$RUNNER_TEMP/ios-ci-results/destinations.txt")"
           printf 'udid=%s\n' "$simulator_id" >> "$GITHUB_OUTPUT"
+          python3 scripts/ci/xctest_shards.py "$TEST_GROUP" | tee "$RUNNER_TEMP/ios-ci-results/test-selection.txt"
 
-      # Xcode の共有 Scheme を使い、アプリをビルドしてユニットテスト・XCUITest を全件実行する。
-      # pipefail により tee を通しても xcodebuild の失敗がジョブの失敗になる。
-      - name: Build and run XCTest
+      # 各ジョブで独立した端末・ビルドを使用。ビルド成果物の異なるランナー間転送は
+      # Xcode・SDK・アーキテクチャ・パスの互換性と転送時間を比較してから導入する。
+      - name: Build for XCTest
         env:
           SIMULATOR_ID: ${{ steps.simulator.outputs.udid }}
         run: |
           set -euo pipefail
+          start=$SECONDS
+          xcodebuild \
+            -project HyperWerewolfSupporter.xcodeproj \
+            -scheme HyperWerewolfSupporter \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -destination-timeout 120 \
+            -derivedDataPath "$RUNNER_TEMP/ios-ci-derived-data" \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build-for-testing 2>&1 | tee "$RUNNER_TEMP/ios-ci-results/build.log"
+          echo "Build: $((SECONDS-start)) seconds" | tee -a "$RUNNER_TEMP/ios-ci-results/timings.txt"
+
+      - name: Boot simulator
+        env:
+          SIMULATOR_ID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          set -euo pipefail
+          start=$SECONDS
+          xcrun simctl bootstatus "$SIMULATOR_ID" -b 2>&1 | tee "$RUNNER_TEMP/ios-ci-results/boot.log"
+          echo "Simulator boot: $((SECONDS-start)) seconds" | tee -a "$RUNNER_TEMP/ios-ci-results/timings.txt"
+
+      # 同一ランナーの build-for-testing の成果物を再利用する。各 UI テストは端末内で順次実行し、
+      # UI 用 UserDefaults・画面の向き・操作内容が同時実行で干渉しないようにする。
+      - name: Run XCTest group
+        env:
+          SIMULATOR_ID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          set -euo pipefail
+          test_args=()
+          while IFS= read -r arg; do
+            test_args+=("$arg")
+          done < "$RUNNER_TEMP/ios-ci-results/test-selection.txt"
+          start=$SECONDS
           xcodebuild \
             -project HyperWerewolfSupporter.xcodeproj \
             -scheme HyperWerewolfSupporter \
@@ -74,9 +112,20 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/ios-ci-results/TestResults.xcresult" \
             -parallel-testing-enabled NO \
             CODE_SIGNING_ALLOWED=NO \
-            test 2>&1 | tee "$RUNNER_TEMP/ios-ci-results/xcodebuild.log"
+            "${test_args[@]}" \
+            test-without-building 2>&1 | tee "$RUNNER_TEMP/ios-ci-results/xcodebuild.log"
+          echo "Test: $((SECONDS-start)) seconds" | tee -a "$RUNNER_TEMP/ios-ci-results/timings.txt"
 
-      # テストが落ちても結果やビルドログを残す。レポート抽出エラーは元のテスト結果を変えない。
+      # 成功終了だけでは0件などの実行漏れに気付かないため、実ログでも検証する。
+      - name: Verify executed tests
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/xctest_shards.py "$TEST_GROUP" \
+            --verify-log "$RUNNER_TEMP/ios-ci-results/xcodebuild.log" \
+            | tee "$RUNNER_TEMP/ios-ci-results/verification.txt"
+          cat "$RUNNER_TEMP/ios-ci-results/verification.txt" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/ios-ci-results/timings.txt" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Extract test summary
         if: ${{ !cancelled() }}
         run: |
@@ -93,7 +142,26 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: ios-test-results
+          name: ios-test-results-${{ matrix.group }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ios-ci-results/
           if-no-files-found: warn
           retention-days: 7
+
+  # 従来のチェック名を維持し、全グループの成功をマージ判定の条件とする。
+  xctest:
+    name: XCTest (iOS Simulator)
+    needs: test-shards
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every XCTest group to pass
+        env:
+          SHARD_RESULT: ${{ needs.test-shards.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$SHARD_RESULT" != "success" ]]; then
+            echo "::error::XCTest matrix did not succeed: $SHARD_RESULT"
+            exit 1
+          fi
+          echo "All XCTest groups passed."
