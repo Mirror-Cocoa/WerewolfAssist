@@ -44,7 +44,7 @@ xcodebuild -project HyperWerewolfSupporter.xcodeproj \
 
 ## GitHub Actions
 
-既存の iOS CI の共有 Scheme を更新したため、PR と modernization への反映時に UI テストも実行される。ワークフローはユニットテストも含めて成功しなければ緑にならない。UI 操作の時間を考慮してタイムアウトを30分に変更した。失敗時の `xcodebuild.log`、`.xcresult`、テストサマリーは引き続き Artifacts から取得できる。
+既存の iOS CI の共有 Scheme を更新したため、PR と modernization への反映時に UI テストも実行される。ワークフローはユニットテストも含めて成功しなければ緑にならない。UI 操作の時間を考慮してタイムアウトを30分に変更した。失敗時の `xcodebuild.log`、`.xcresult`、テストサマリーはグループ別 Artifacts から取得できる。#94 の並列化では、単体ターゲットとUIの5グループを別々のランナーで実行する。分割方法・集約チェック・測定手順は [GitHub Actions](github-actions.md) を参照。
 
 ## テストデータの安全性
 
@@ -58,7 +58,7 @@ Debug アプリに `--ui-testing` を渡した場合だけ、専用の UserDefau
 | `readySetup` | 4人と本人指定、人数4・座席選択済み |
 | `resultTable` | 12人・座席選択済み。対戦開始時に通常のAPIで占霊各8CO・7日分の占い結果を登録 |
 
-`readySetup` は実画面でレギュレーションを確定し、ViewModel APIによる参加者選択だけを準備済みにする。対戦セッションは実画面から生成する。フィクスチャの初期状態と準備範囲はユニットテストでも検証する。標準 UserDefaults は削除・変更しない。AppRootView から画面へ同一の専用保存先を渡す。通常起動は標準 UserDefaults を使う。Release にはフィクスチャ処理を含めず、UI テストは Debug 以外ではスキップする。専用領域を毎回初期化するため、CI は従来どおり並列実行を無効にする。
+`readySetup` は実画面でレギュレーションを確定し、ViewModel APIによる参加者選択だけを準備済みにする。対戦セッションは実画面から生成する。フィクスチャの初期状態と準備範囲はユニットテストでも検証する。標準 UserDefaults は削除・変更しない。AppRootView から画面へ同一の専用保存先を渡す。通常起動は標準 UserDefaults を使う。Release にはフィクスチャ処理を含めず、UI テストは Debug 以外ではスキップする。専用領域を毎回初期化するため、CI の各ランナーでは XCUITest 内部の並列実行を無効にする。ランナー同士は独立する。
 
 ## 初期配置のドラッグ（#72）
 

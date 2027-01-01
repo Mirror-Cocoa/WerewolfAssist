@@ -641,6 +641,8 @@ private struct COManagementPane: View {
                 showDeleteConfirmation = true
             }
 
+            contradictionDetails(for: claim.role)
+
             if let history = claim.history, !history.isEmpty {
                 Text(history.map { "\($0.day)日目：\($0.isActive ? "CO" : "撤回")" }.joined(separator: " → "))
                     .font(.caption)
@@ -659,6 +661,35 @@ private struct COManagementPane: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    /// 盤面の警告からCO管理を開けば、該当役職の根拠を報告日・対象の実名とともに確認できる。
+    /// 通常のCO操作の順序やヒット領域を変更せず、警告のないカードは従来の表示を維持する。
+    @ViewBuilder
+    private func contradictionDetails(for role: Role) -> some View {
+        let warnings = viewModel.presentation.contradictions.filter {
+            $0.claimantID == playerID && $0.role == role
+        }
+        ForEach(warnings.indices, id: \.self) { index in
+            let warning = warnings[index]
+            VStack(alignment: .leading, spacing: 4) {
+                Text(warning.shortLabel)
+                    .font(.subheadline.weight(.semibold))
+                Text(warning.explanation)
+                Text(warning.evidence.map {
+                    "\($0.day)日目：\(viewModel.name(of: $0.targetID)) 黒"
+                }.joined(separator: "、"))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("co.contradiction.\(role).\(index)")
+        }
     }
 
     /// ButtonStyleの外側ではなくButton自身のラベルに描画・タップ領域を定義する。
